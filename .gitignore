@@ -1,0 +1,14 @@
+node_modules/
+dist/
+dist-demo/
+test/out/
+maplibre-gl-worker.mjs
+maplibre-gl-shared.mjs
+.env
+.env.*
+!.env.example
+.DS_Store
+*.log
+playwright-report/
+test-results/
+demo.html

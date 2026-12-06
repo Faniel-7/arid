@@ -1,0 +1,24 @@
+{
+  "name": "campus-satellite-map",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "node test/run.mjs",
+    "check:coverage": "node tools/check-coverage.mjs",
+    "build:demo": "node tools/build-demo.mjs",
+    "test:demo": "node test/demo-check.mjs"
+  },
+  "dependencies": {
+    "maplibre-gl": "^6.21.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.0",
+    "@types/react-dom": "^18.3.0",
+    "esbuild": "^0.28.0",
+    "playwright-core": "^1.60.0",
+    "typescript": "^5.6.0"
+  }
+}
