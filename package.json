@@ -1,5 +1,5 @@
 {
-  "name": "campus-satellite-map",
+  "name": "arid-campus-guide",
   "private": true,
   "type": "module",
   "scripts": {
@@ -7,7 +7,8 @@
     "test": "node test/run.mjs",
     "check:coverage": "node tools/check-coverage.mjs",
     "build:demo": "node tools/build-demo.mjs",
-    "test:demo": "node test/demo-check.mjs"
+    "test:demo": "node test/demo-check.mjs",
+    "preview": "python3 -m http.server 8013 --bind 127.0.0.1"
   },
   "dependencies": {
     "maplibre-gl": "^6.21.0",
@@ -20,5 +21,8 @@
     "esbuild": "^0.28.0",
     "playwright-core": "^1.60.0",
     "typescript": "^5.6.0"
+  },
+  "engines": {
+    "node": ">=20"
   }
 }
