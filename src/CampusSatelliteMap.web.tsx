@@ -15,6 +15,14 @@ import {
   buildSatelliteStyle,
 } from './campusMapConfig';
 
+export interface CampusSatelliteMapActions {
+  zoomIn: () => void;
+  zoomOut: () => void;
+  recenter: () => void;
+  locateMe: () => void;
+  toggle3D: () => void;
+}
+
 export interface CampusSatelliteMapProps {
   /** Override the container style (default: fills its parent). */
   style?: React.CSSProperties;
@@ -24,6 +32,10 @@ export interface CampusSatelliteMapProps {
   tileUrl?: string;
   /** Override terrain tiles for local tests. */
   terrainTileUrl?: string;
+  /** Hide built-in controls when the surrounding app provides its own controls. */
+  showControls?: boolean;
+  /** Expose the map actions to the containing application UI. */
+  onActionsReady?: (actions: CampusSatelliteMapActions) => void;
 }
 
 const panel: React.CSSProperties = {
@@ -163,6 +175,8 @@ export default function CampusSatelliteMap({
   onMapReady,
   tileUrl,
   terrainTileUrl = TERRAIN_TILE_URL,
+  showControls = true,
+  onActionsReady,
 }: CampusSatelliteMapProps) {
   const host = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -172,12 +186,30 @@ export default function CampusSatelliteMap({
   const locationTimerRef = useRef<number | null>(null);
   const manualModeRef = useRef(false);
   const readyCb = useRef(onMapReady);
+  const actionsCb = useRef(onActionsReady);
+  const actionHandlersRef = useRef<CampusSatelliteMapActions>({
+    zoomIn: () => undefined,
+    zoomOut: () => undefined,
+    recenter: () => undefined,
+    locateMe: () => undefined,
+    toggle3D: () => undefined,
+  });
+  // Keep one stable object for the surrounding UI. Its handlers always call
+  // the latest closures, so zoom limits and 2D/3D state cannot become stale.
+  const actionsRef = useRef<CampusSatelliteMapActions>({
+    zoomIn: () => actionHandlersRef.current.zoomIn(),
+    zoomOut: () => actionHandlersRef.current.zoomOut(),
+    recenter: () => actionHandlersRef.current.recenter(),
+    locateMe: () => actionHandlersRef.current.locateMe(),
+    toggle3D: () => actionHandlersRef.current.toggle3D(),
+  });
   const [is3D, setIs3D] = useState(true);
   const [locationBusy, setLocationBusy] = useState(false);
   const [canSetManualLocation, setCanSetManualLocation] = useState(false);
   const [manualMode, setManualMode] = useState(false);
   const [message, setMessage] = useState('');
   readyCb.current = onMapReady;
+  actionsCb.current = onActionsReady;
 
   useEffect(() => {
     if (!host.current) return;
@@ -219,7 +251,7 @@ export default function CampusSatelliteMap({
       const targetPitch = cameraPitchForZoom(map.getZoom());
       if (Math.abs(map.getPitch() - targetPitch) > 0.35) map.setPitch(targetPitch);
     });
-    map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
+    map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left');
     map.addControl(new maplibregl.ScaleControl({ maxWidth: 100, unit: 'metric' }), 'bottom-left');
     mapRef.current = map;
     terrainFailedRef.current = false;
@@ -250,6 +282,7 @@ export default function CampusSatelliteMap({
       // extrusions are drawn over the satellite photographs.
       map.setTerrain({ source: 'terrain-dem', exaggeration: TERRAIN_EXAGGERATION });
       readyCb.current?.(map);
+      actionsCb.current?.(actionsRef.current);
       map.resize();
     });
 
@@ -474,6 +507,16 @@ export default function CampusSatelliteMap({
     }
   }, [is3D, locationBusy]);
 
+  // Keep the map's behavior in one place while allowing the app shell to
+  // render controls that match the ARID design system.
+  actionHandlersRef.current = {
+    zoomIn: () => zoomBy(0.5),
+    zoomOut: () => zoomBy(-0.5),
+    recenter,
+    locateMe,
+    toggle3D,
+  };
+
   return (
     <div style={{ position: 'relative', width: '100%', height: '100%', minHeight: 240, overflow: 'hidden', ...style }}>
       <div ref={host} style={{ position: 'absolute', inset: 0, touchAction: 'pan-x pan-y' }} />
@@ -499,7 +542,7 @@ export default function CampusSatelliteMap({
           )}
         </div>
       )}
-      <div style={{ position: 'absolute', right: 'max(10px, env(safe-area-inset-right))', bottom: 'max(18px, calc(env(safe-area-inset-bottom) + 14px))', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 9, zIndex: 3 }}>
+      {showControls && <div style={{ position: 'absolute', right: 'max(10px, env(safe-area-inset-right))', bottom: 'max(18px, calc(env(safe-area-inset-bottom) + 14px))', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 9, zIndex: 3 }}>
         <div style={panel}>
           <button type="button" style={{ ...btn, minWidth: 58, color: '#1558a6' }} onClick={toggle3D} aria-label={is3D ? 'Switch to 2D view' : 'Switch to 3D view'} title={is3D ? 'Switch to 2D' : 'Switch to 3D'}>{is3D ? '2D' : '3D'}</button>
         </div>
@@ -520,7 +563,7 @@ export default function CampusSatelliteMap({
           <div style={{ height: 1, background: 'rgba(20,30,40,.12)', margin: '0 9px' }} />
           <button type="button" style={btn} onClick={() => zoomBy(-0.5)} aria-label="Zoom out" title="Zoom out"><Svg><path d="M5 12h14" /></Svg></button>
         </div>
-      </div>
+      </div>}
     </div>
   );
 }
