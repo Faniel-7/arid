@@ -38,4 +38,12 @@ export const MOCK_PLACES: CampusPlace[] = [
     description: 'Sample student-support information. The service list and exact locations will be confirmed later.',
     isMock: true,
   },
+  {
+    id: 'sample-cafeteria',
+    name: 'Cafeteria',
+    category: 'facility',
+    subtitle: 'Food and drink',
+    description: 'Sample food-service information. Opening hours and the exact campus location need confirmation.',
+    isMock: true,
+  },
 ];
