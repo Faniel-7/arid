@@ -96,7 +96,7 @@ export function buildSatelliteStyle(
         id: 'satellite-2d',
         type: 'raster',
         source: 'imagery-2d',
-        layout: { visibility: 'none' },
+        layout: { visibility: 'visible' },
         paint: {
           'raster-fade-duration': 0,
           'raster-resampling': 'linear',
@@ -109,7 +109,7 @@ export function buildSatelliteStyle(
         id: 'satellite-3d',
         type: 'raster',
         source: 'imagery-3d',
-        layout: { visibility: 'visible' },
+        layout: { visibility: 'none' },
         paint: {
           'raster-fade-duration': 0,
           'raster-resampling': 'linear',
