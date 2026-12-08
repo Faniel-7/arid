@@ -8,7 +8,7 @@ interface MapControlsProps {
 }
 
 export function MapControls({ actions, hidden = false }: MapControlsProps) {
-  const [is3D, setIs3D] = useState(true);
+  const [is3D, setIs3D] = useState(false);
   const toggle3D = () => {
     actions?.toggle3D();
     setIs3D((current) => !current);
@@ -25,7 +25,7 @@ export function MapControls({ actions, hidden = false }: MapControlsProps) {
         <span />
         <IconButton icon="minus" label="Zoom out" onClick={() => actions?.zoomOut()} />
       </div>
-      <IconButton icon="compass" size={24} label="Return to campus" onClick={() => { actions?.recenter(); setIs3D(true); }} />
+      <IconButton icon="compass" size={24} label="Return to campus" onClick={() => { actions?.recenter(); setIs3D(false); }} />
     </div>
   );
 }
