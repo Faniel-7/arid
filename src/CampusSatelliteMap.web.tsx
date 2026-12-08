@@ -10,7 +10,6 @@ import {
   MAX_ZOOM_2D,
   MAX_ZOOM_3D,
   MIN_ZOOM,
-  TERRAIN_EXAGGERATION,
   TERRAIN_TILE_URL,
   buildSatelliteStyle,
 } from './campusMapConfig';
@@ -181,7 +180,7 @@ export default function CampusSatelliteMap({
   const host = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const terrainFailedRef = useRef(false);
-  const is3DRef = useRef(true);
+  const is3DRef = useRef(false);
   const locationWatchRef = useRef<number | null>(null);
   const locationTimerRef = useRef<number | null>(null);
   const manualModeRef = useRef(false);
@@ -203,7 +202,7 @@ export default function CampusSatelliteMap({
     locateMe: () => actionHandlersRef.current.locateMe(),
     toggle3D: () => actionHandlersRef.current.toggle3D(),
   });
-  const [is3D, setIs3D] = useState(true);
+  const [is3D, setIs3D] = useState(false);
   const [locationBusy, setLocationBusy] = useState(false);
   const [canSetManualLocation, setCanSetManualLocation] = useState(false);
   const [manualMode, setManualMode] = useState(false);
@@ -225,10 +224,10 @@ export default function CampusSatelliteMap({
       center: HOME_CENTER,
       zoom: HOME_ZOOM,
       minZoom: MIN_ZOOM,
-      maxZoom: MAX_ZOOM_3D,
+      maxZoom: MAX_ZOOM_2D,
       maxBounds: CAMPUS_BOUNDS,
-      pitch: cameraPitchForZoom(HOME_ZOOM),
-      bearing: HOME_BEARING,
+      pitch: 0,
+      bearing: 0,
       maxPitch: 60,
       renderWorldCopies: false,
       attributionControl: false,
@@ -278,9 +277,10 @@ export default function CampusSatelliteMap({
     });
 
     map.once('load', () => {
-      // Real elevation mesh makes the ground follow the DEM; no crude building
-      // extrusions are drawn over the satellite photographs.
-      map.setTerrain({ source: 'terrain-dem', exaggeration: TERRAIN_EXAGGERATION });
+      // Keep the default basemap flat. The optional 3D button changes camera
+      // pitch only; incomplete DEM tiles previously created large warped gaps.
+      map.setLayoutProperty('satellite-2d', 'visibility', 'visible');
+      map.setLayoutProperty('satellite-3d', 'visibility', 'none');
       readyCb.current?.(map);
       actionsCb.current?.(actionsRef.current);
       map.resize();
@@ -334,9 +334,7 @@ export default function CampusSatelliteMap({
     const map = mapRef.current;
     if (!map) return;
     map.setMaxBounds(CAMPUS_BOUNDS);
-    map.setMaxZoom(MAX_ZOOM_3D);
-    map.setLayoutProperty('satellite-3d', 'visibility', 'visible');
-    map.setLayoutProperty('satellite-2d', 'visibility', 'none');
+    map.setMaxZoom(MAX_ZOOM_2D);
     if (map.getLayer('user-location-dot')) map.removeLayer('user-location-dot');
     if (map.getLayer('user-accuracy-outline')) map.removeLayer('user-accuracy-outline');
     if (map.getLayer('user-accuracy-fill')) map.removeLayer('user-accuracy-fill');
@@ -349,14 +347,16 @@ export default function CampusSatelliteMap({
     manualModeRef.current = false;
     setManualMode(false);
     setCanSetManualLocation(false);
-    is3DRef.current = true;
-    setIs3D(true);
-    if (!terrainFailedRef.current) map.setTerrain({ source: 'terrain-dem', exaggeration: TERRAIN_EXAGGERATION });
+    is3DRef.current = false;
+    setIs3D(false);
+    map.setLayoutProperty('satellite-2d', 'visibility', 'visible');
+    map.setLayoutProperty('satellite-3d', 'visibility', 'none');
+    map.setTerrain(null);
     map.flyTo({
       center: HOME_CENTER,
       zoom: HOME_ZOOM,
-      pitch: cameraPitchForZoom(HOME_ZOOM),
-      bearing: HOME_BEARING,
+      pitch: 0,
+      bearing: 0,
       duration: 850,
       essential: true,
     });
@@ -371,8 +371,9 @@ export default function CampusSatelliteMap({
     map.setMaxZoom(next ? MAX_ZOOM_3D : MAX_ZOOM_2D);
     map.setLayoutProperty('satellite-3d', 'visibility', next ? 'visible' : 'none');
     map.setLayoutProperty('satellite-2d', 'visibility', next ? 'none' : 'visible');
-    if (!next) map.setTerrain(null);
-    else if (!terrainFailedRef.current) map.setTerrain({ source: 'terrain-dem', exaggeration: TERRAIN_EXAGGERATION });
+    // Keep the base map flat in both modes; tilting the camera is enough for
+    // a 3D perspective and avoids broken terrain meshes over this campus.
+    map.setTerrain(null);
     map.easeTo({
       pitch: next ? cameraPitchForZoom(map.getZoom()) : 0,
       bearing: next ? HOME_BEARING : 0,
