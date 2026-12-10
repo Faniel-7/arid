@@ -33,7 +33,7 @@ export const MOCK_PLACES: CampusPlace[] = [
   {
     id: 'sample-student-services',
     name: 'Student Services',
-    category: 'facility',
+    category: 'service',
     subtitle: 'Student support',
     description: 'Sample student-support information. The service list and exact locations will be confirmed later.',
     isMock: true,
