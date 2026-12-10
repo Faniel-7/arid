@@ -7,9 +7,10 @@ import { PlaceCard } from '../components/places/PlaceCard';
 import { BottomNavigation } from '../components/ui/BottomNavigation';
 import { BottomSheet } from '../components/ui/BottomSheet';
 import { CategoryChip } from '../components/ui/CategoryChip';
-import { Icon } from '../components/ui/Icon';
+import { Icon, type IconName } from '../components/ui/Icon';
 import { IconButton } from '../components/ui/IconButton';
 import { SearchBar } from '../components/ui/SearchBar';
+import { PublicSubmissionPanel } from '../components/forms/PublicSubmissionPanel';
 import type { ThemePreference } from '../theme/tokens';
 
 interface MapHomeScreenProps {
@@ -17,7 +18,7 @@ interface MapHomeScreenProps {
 }
 
 type SheetMode = 'explore' | 'search' | 'details' | 'tab';
-type MoreSection = 'menu' | 'settings';
+type MoreSection = 'menu' | 'settings' | 'feedback';
 
 const SAVED_PLACES_KEY = 'arid.saved-place-ids.v1';
 const THEME_PREFERENCE_KEY = 'arid.theme-preference.v1';
@@ -43,11 +44,13 @@ function readThemePreference(): ThemePreference {
   }
 }
 
-const filters: { value: PlaceFilter; label: string; icon?: 'building-2' | 'briefcase' | 'grid' }[] = [
+const filters: { value: PlaceFilter; label: string; icon?: IconName }[] = [
   { value: 'all', label: 'All' },
   { value: 'building', label: 'Buildings', icon: 'building-2' },
   { value: 'office', label: 'Offices', icon: 'briefcase' },
   { value: 'facility', label: 'Facilities', icon: 'grid' },
+  { value: 'department', label: 'Departments', icon: 'building' },
+  { value: 'service', label: 'Services', icon: 'users' },
 ];
 
 export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
@@ -221,6 +224,16 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
                 <strong>Facilities</strong>
                 <small>{countFor('facility')} sample places</small>
               </button>
+              <button type="button" className="arid-explore-tile arid-explore-tile--departments" onClick={() => openSearch('department')}>
+                <Icon name="building" size={22} />
+                <strong>Departments</strong>
+                <small>{countFor('department')} sample places</small>
+              </button>
+              <button type="button" className="arid-explore-tile arid-explore-tile--services" onClick={() => openSearch('service')}>
+                <Icon name="users" size={22} />
+                <strong>Services</strong>
+                <small>{countFor('service')} sample places</small>
+              </button>
               <button type="button" className="arid-explore-tile arid-explore-tile--all" onClick={() => openSearch('all')}>
                 <Icon name="map" size={22} />
                 <strong>All places</strong>
@@ -302,7 +315,7 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
   const renderDetailsSheet = () => {
     if (!selectedPlace) return null;
     const isSaved = savedPlaceIds.includes(selectedPlace.id);
-    const categoryLabel = selectedPlace.category === 'office' ? 'Campus office' : selectedPlace.category === 'facility' ? 'Campus facility' : 'Academic';
+    const categoryLabel = selectedPlace.category === 'office' ? 'Campus office' : selectedPlace.category === 'facility' ? 'Campus facility' : selectedPlace.category === 'department' ? 'Academic department' : selectedPlace.category === 'service' ? 'Campus service' : 'Academic';
     return (
       <BottomSheet className="arid-sheet--expanded arid-sheet--details" expanded onDrag={(direction) => { if (direction === 'down') backFromDetails(); }} onHandleClick={backFromDetails} label="Back to previous place list">
         <div className="arid-detail-header">
@@ -377,8 +390,12 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
     }
 
     return (
-      <BottomSheet className={`arid-sheet--expanded arid-sheet--tab${moreSection === 'settings' ? ' arid-sheet--settings' : ''}`} expanded onDrag={(direction) => { if (direction === 'down') handleTabChange('map'); }} onHandleClick={() => handleTabChange('map')} label="Close more panel">
-        {moreSection === 'settings' ? (
+      <BottomSheet className={`arid-sheet--expanded arid-sheet--tab${moreSection === 'settings' || moreSection === 'feedback' ? ' arid-sheet--settings' : ''}`} expanded onDrag={(direction) => { if (direction === 'down') handleTabChange('map'); }} onHandleClick={() => handleTabChange('map')} label="Close more panel">
+        {moreSection === 'feedback' ? (
+          <div className="arid-settings-content arid-feedback-mobile-content">
+            <PublicSubmissionPanel theme={resolvedTheme} onBack={() => setMoreSection('menu')} />
+          </div>
+        ) : moreSection === 'settings' ? (
           <>
             <div className="arid-sheet-header">
               <div className="arid-settings-heading">
@@ -422,9 +439,8 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
             <div className="arid-settings-list">
               <button type="button" onClick={() => setMoreSection('settings')}><Icon name="settings" /><span><strong>Settings</strong><small>Theme and app preferences</small></span><Icon name="chevron-right" /></button>
               <button type="button"><Icon name="info" /><span><strong>About ARID</strong><small>About this campus guide</small></span><Icon name="chevron-right" /></button>
-              <button type="button"><Icon name="help" /><span><strong>Help & feedback</strong><small>Share a suggestion</small></span><Icon name="chevron-right" /></button>
+              <button type="button" onClick={() => setMoreSection('feedback')}><Icon name="help" /><span><strong>Help & feedback</strong><small>Suggest a correction or report a problem</small></span><Icon name="chevron-right" /></button>
             </div>
-            <p className="arid-mock-note">Campus data and feedback services will be connected in a later milestone.</p>
           </>
         )}
       </BottomSheet>
@@ -436,7 +452,7 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
 
     if (sheetMode === 'details' && selectedPlace) {
       const isSaved = savedPlaceIds.includes(selectedPlace.id);
-      const categoryLabel = selectedPlace.category === 'office' ? 'Campus office' : selectedPlace.category === 'facility' ? 'Campus facility' : 'Campus building';
+      const categoryLabel = selectedPlace.category === 'office' ? 'Campus office' : selectedPlace.category === 'facility' ? 'Campus facility' : selectedPlace.category === 'department' ? 'Academic department' : selectedPlace.category === 'service' ? 'Campus service' : 'Campus building';
       return (
         <div className="arid-desktop-detail">
           <div className="arid-desktop-section-heading">
@@ -467,18 +483,22 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
     }
 
     if (activeTab === 'more') {
-      return moreSection === 'settings' ? (
+      return moreSection === 'feedback' ? (
+        <div className="arid-desktop-section arid-desktop-section--feedback">
+          <PublicSubmissionPanel compact theme={resolvedTheme} onBack={() => setMoreSection('menu')} />
+        </div>
+      ) : moreSection === 'settings' ? (
         <div className="arid-desktop-section arid-desktop-section--settings">
           <div className="arid-desktop-section-heading"><button type="button" className="arid-back-link" onClick={() => setMoreSection('menu')}><Icon name="chevron-left" size={19}/> Back to More</button><h2>Settings</h2><p>Personalize your ARID experience</p></div>
           <section className="arid-appearance-setting"><div className="arid-appearance-setting__heading"><span className="arid-settings-icon"><Icon name="monitor" size={21}/></span><span><strong>Appearance</strong><small>Choose how ARID looks</small></span></div><div className="arid-theme-options" role="group" aria-label="Color theme">{([{ value: 'light', label: 'Light', icon: 'sun' }, { value: 'dark', label: 'Dark', icon: 'moon' }, { value: 'system', label: 'System', icon: 'monitor' }] as const).map((option) => <button key={option.value} type="button" className={themePreference === option.value ? 'is-selected' : ''} aria-pressed={themePreference === option.value} onClick={() => setThemePreference(option.value)}><Icon name={option.icon} size={22}/><span>{option.label}</span>{themePreference === option.value && <Icon name="check" size={17}/>}</button>)}</div><p className="arid-setting-note">System follows your device appearance. Your choice is saved on this device.</p></section>
           <section className="arid-appearance-setting"><div className="arid-appearance-setting__heading"><span className="arid-settings-icon"><Icon name="palette" size={21}/></span><span><strong>ARID color identity</strong><small>Lime + Ink Black + Pale Sage</small></span></div><div className="arid-brand-swatches"><span/><span/><span/></div></section>
         </div>
       ) : (
-        <div className="arid-desktop-section"><div className="arid-desktop-section-heading"><h2>More</h2><p>ARID campus guide</p></div><div className="arid-settings-list"><button type="button" onClick={() => setMoreSection('settings')}><Icon name="settings"/><span><strong>Settings</strong><small>Theme and app preferences</small></span><Icon name="chevron-right"/></button><button type="button"><Icon name="info"/><span><strong>About ARID</strong><small>About this campus guide</small></span><Icon name="chevron-right"/></button><button type="button"><Icon name="help"/><span><strong>Help & feedback</strong><small>Share a suggestion</small></span><Icon name="chevron-right"/></button></div></div>
+        <div className="arid-desktop-section"><div className="arid-desktop-section-heading"><h2>More</h2><p>ARID campus guide</p></div><div className="arid-settings-list"><button type="button" onClick={() => setMoreSection('settings')}><Icon name="settings"/><span><strong>Settings</strong><small>Theme and app preferences</small></span><Icon name="chevron-right"/></button><button type="button"><Icon name="info"/><span><strong>About ARID</strong><small>About this campus guide</small></span><Icon name="chevron-right"/></button><button type="button" onClick={() => setMoreSection('feedback')}><Icon name="help"/><span><strong>Help & feedback</strong><small>Suggest a correction or report a problem</small></span><Icon name="chevron-right"/></button></div></div>
       );
     }
 
-    const sectionTitle = filter === 'building' ? 'Buildings' : filter === 'office' ? 'Offices' : filter === 'facility' ? 'Facilities' : 'Campus places';
+    const sectionTitle = filter === 'building' ? 'Buildings' : filter === 'office' ? 'Offices' : filter === 'facility' ? 'Facilities' : filter === 'department' ? 'Departments' : filter === 'service' ? 'Services' : 'Campus places';
     return (
       <div className="arid-desktop-section arid-desktop-section--places">
         <div className="arid-desktop-section-heading arid-desktop-section-heading--list">
