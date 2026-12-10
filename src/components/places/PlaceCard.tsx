@@ -5,6 +5,8 @@ import type { CampusPlace } from '../../types/place';
 function getIcon(place: CampusPlace): IconName {
   if (place.category === 'office') return 'briefcase';
   if (place.category === 'facility') return 'grid';
+  if (place.category === 'department') return 'building';
+  if (place.category === 'service') return 'users';
   return place.id.includes('library') ? 'library' : 'building-2';
 }
 
