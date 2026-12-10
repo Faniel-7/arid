@@ -16,12 +16,21 @@
     "src/components/**/*.tsx",
     "src/components/**/*.ts",
     "src/screens/**/*.tsx",
+    "src/admin/**/*.tsx",
     "src/data/**/*.ts",
     "src/types/**/*.ts",
     "src/theme/**/*.ts",
     "src/campusMapConfig.ts",
     "demo/**/*.tsx",
-    "test/**/*.tsx"
+    "admin/**/*.tsx",
+    "test/**/*.tsx",
+    "worker/**/*.ts",
+    "worker/**/*.d.ts",
+    "src/lib/**/*.ts"
   ],
-  "exclude": ["node_modules", "src/CampusSatelliteMap.tsx", "test/out"]
+  "exclude": [
+    "node_modules",
+    "src/CampusSatelliteMap.tsx",
+    "test/out"
+  ]
 }
