@@ -179,6 +179,7 @@ export default function CampusSatelliteMap({
 }: CampusSatelliteMapProps) {
   const host = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
+  const zoomTargetRef = useRef<number | null>(null);
   const terrainFailedRef = useRef(false);
   const is3DRef = useRef(false);
   const locationWatchRef = useRef<number | null>(null);
@@ -237,6 +238,12 @@ export default function CampusSatelliteMap({
       fadeDuration: 0,
     });
 
+    // Keep rapid zoom-button clicks synchronized with the final zoom target.
+    zoomTargetRef.current = map.getZoom();
+    map.on('zoomend', () => {
+      zoomTargetRef.current = map.getZoom();
+    });
+
     // Natural mobile gestures: one finger pans; two fingers pinch, rotate and tilt.
     map.touchZoomRotate.enableRotation();
     map.touchPitch.enable();
@@ -250,7 +257,8 @@ export default function CampusSatelliteMap({
       const targetPitch = cameraPitchForZoom(map.getZoom());
       if (Math.abs(map.getPitch() - targetPitch) > 0.35) map.setPitch(targetPitch);
     });
-    map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left');
+    // Keep imagery credits permanently visible beside the map scale.
+    map.addControl(new maplibregl.AttributionControl({ compact: false }), 'bottom-left');
     map.addControl(new maplibregl.ScaleControl({ maxWidth: 100, unit: 'metric' }), 'bottom-left');
     mapRef.current = map;
     terrainFailedRef.current = false;
@@ -322,12 +330,18 @@ export default function CampusSatelliteMap({
   const zoomBy = useCallback((delta: number) => {
     const map = mapRef.current;
     if (!map) return;
+    const currentTarget = zoomTargetRef.current ?? map.getZoom();
+    const targetZoom = Math.min(
+      is3D ? MAX_ZOOM_3D : MAX_ZOOM_2D,
+      Math.max(MIN_ZOOM, currentTarget + delta)
+    );
     map.easeTo({
-      zoom: Math.min(is3D ? MAX_ZOOM_3D : MAX_ZOOM_2D, Math.max(MIN_ZOOM, map.getZoom() + delta)),
+      zoom: targetZoom,
       around: map.getCenter(),
       duration: 360,
       essential: true,
     });
+    zoomTargetRef.current = targetZoom;
   }, [is3D]);
 
   const recenter = useCallback(() => {
