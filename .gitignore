@@ -12,3 +12,5 @@ maplibre-gl-shared.mjs
 playwright-report/
 test-results/
 demo.html
+admin.html.dev.vars
+.wrangler/
