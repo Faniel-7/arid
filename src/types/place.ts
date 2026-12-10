@@ -1,4 +1,4 @@
-export type PlaceCategory = 'building' | 'office' | 'facility';
+export type PlaceCategory = 'building' | 'office' | 'facility' | 'department' | 'service';
 
 export interface CampusPlace {
   id: string;
