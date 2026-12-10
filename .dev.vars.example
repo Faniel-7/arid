@@ -1,0 +1,11 @@
+# Copy to .dev.vars for local development. Never commit .dev.vars.
+# Turnstile-protected public submissions stay disabled until configured.
+TURNSTILE_SECRET=
+# Generate a random secret locally with: openssl rand -hex 32
+RATE_LIMIT_HMAC_SECRET=
+# Set these only when testing admin access through a configured Cloudflare Access app.
+ACCESS_TEAM_DOMAIN=https://YOUR-TEAM.cloudflareaccess.com
+ACCESS_AUD=
+
+# Public site key for the browser widget; not a secret.
+TURNSTILE_SITE_KEY=YOUR_TURNSTILE_SITE_KEY
