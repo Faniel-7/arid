@@ -8,7 +8,9 @@
     "check:coverage": "node tools/check-coverage.mjs",
     "build:demo": "node tools/build-demo.mjs",
     "test:demo": "node test/demo-check.mjs",
-    "preview": "python3 -m http.server 8013 --bind 127.0.0.1"
+    "preview": "python3 -m http.server 8013 --bind 127.0.0.1",
+    "build:cloudflare": "node tools/build-cloudflare.mjs",
+    "test:cloudflare": "node test/cloudflare-foundation-check.mjs"
   },
   "dependencies": {
     "maplibre-gl": "^6.21.0",
