@@ -26,5 +26,8 @@
   ],
   "vars": {
     "PUBLIC_CAMPUS_SLUG": "endayesus-campus"
+  },
+  "triggers": {
+    "crons": ["*/5 * * * *"]
   }
 }
