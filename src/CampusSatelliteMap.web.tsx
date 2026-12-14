@@ -35,6 +35,16 @@ export interface CampusSatelliteMapProps {
   showControls?: boolean;
   /** Expose the map actions to the containing application UI. */
   onActionsReady?: (actions: CampusSatelliteMapActions) => void;
+  /** Publicly published, verified campus places shown as lime pins. */
+  placePins?: Array<{ id: string; name: string; longitude: number; latitude: number }>;
+  /** Current contributor's private proposal pins; never shown to other users. */
+  privatePlacePins?: Array<{ id: string; name: string; longitude: number; latitude: number }>;
+  /** Draft pin shown while the current user is selecting a proposed place location. */
+  draftPin?: { longitude: number; latitude: number } | null;
+  /** When true, a background map click selects a proposed-place pin. */
+  mapClickEnabled?: boolean;
+  onMapClick?: (longitude: number, latitude: number) => void;
+  onPlacePinClick?: (id: string) => void;
 }
 
 const panel: React.CSSProperties = {
@@ -176,6 +186,12 @@ export default function CampusSatelliteMap({
   terrainTileUrl = TERRAIN_TILE_URL,
   showControls = true,
   onActionsReady,
+  placePins = [],
+  privatePlacePins = [],
+  draftPin = null,
+  mapClickEnabled = false,
+  onMapClick,
+  onPlacePinClick,
 }: CampusSatelliteMapProps) {
   const host = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -187,6 +203,12 @@ export default function CampusSatelliteMap({
   const manualModeRef = useRef(false);
   const readyCb = useRef(onMapReady);
   const actionsCb = useRef(onActionsReady);
+  const placePinsRef = useRef(placePins);
+  const privatePlacePinsRef = useRef(privatePlacePins);
+  const draftPinRef = useRef(draftPin);
+  const mapClickEnabledRef = useRef(mapClickEnabled);
+  const mapClickCb = useRef(onMapClick);
+  const placePinClickCb = useRef(onPlacePinClick);
   const actionHandlersRef = useRef<CampusSatelliteMapActions>({
     zoomIn: () => undefined,
     zoomOut: () => undefined,
@@ -210,6 +232,29 @@ export default function CampusSatelliteMap({
   const [message, setMessage] = useState('');
   readyCb.current = onMapReady;
   actionsCb.current = onActionsReady;
+  placePinsRef.current = placePins;
+  privatePlacePinsRef.current = privatePlacePins;
+  draftPinRef.current = draftPin;
+  mapClickEnabledRef.current = mapClickEnabled;
+  mapClickCb.current = onMapClick;
+  placePinClickCb.current = onPlacePinClick;
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !map.isStyleLoaded()) return;
+    const toCollection = (items: Array<{ id: string; name: string; longitude: number; latitude: number }>) => ({
+      type: 'FeatureCollection' as const,
+      features: items.filter((item) => Number.isFinite(item.longitude) && Number.isFinite(item.latitude))
+        .map((item) => ({ type: 'Feature' as const, properties: { id: item.id, name: item.name }, geometry: { type: 'Point' as const, coordinates: [item.longitude, item.latitude] } })),
+    });
+    const publicSource = map.getSource('campus-place-pins') as maplibregl.GeoJSONSource | undefined;
+    const privateSource = map.getSource('campus-private-pins') as maplibregl.GeoJSONSource | undefined;
+    const draftSource = map.getSource('campus-draft-pin') as maplibregl.GeoJSONSource | undefined;
+    publicSource?.setData(toCollection(placePins));
+    privateSource?.setData(toCollection(privatePlacePins));
+    draftSource?.setData({ type: 'FeatureCollection', features: draftPin ? [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [draftPin.longitude, draftPin.latitude] } }] : [] });
+    host.current && (host.current.style.cursor = mapClickEnabled ? 'crosshair' : '');
+  }, [placePins, privatePlacePins, draftPin, mapClickEnabled]);
 
   useEffect(() => {
     if (!host.current) return;
@@ -264,24 +309,35 @@ export default function CampusSatelliteMap({
     terrainFailedRef.current = false;
     manualModeRef.current = false;
     map.on('click', (event) => {
-      if (!manualModeRef.current) return;
-      manualModeRef.current = false;
-      setManualMode(false);
-      setCanSetManualLocation(false);
-      map.getCanvas().style.cursor = '';
-      const point: [number, number] = [event.lngLat.lng, event.lngLat.lat];
-      drawManualPoint(map, point);
-      map.setMaxBounds(null);
-      const maxZoom = map.getMaxZoom() ?? MAX_ZOOM_3D;
-      map.flyTo({
-        center: point,
-        zoom: Math.min(17.5, maxZoom),
-        pitch: map.getPitch(),
-        bearing: map.getBearing(),
-        duration: 900,
-        essential: true,
-      });
-      setMessage('Manual pin placed where you tapped. This is not a GPS reading.');
+      if (manualModeRef.current) {
+        manualModeRef.current = false;
+        setManualMode(false);
+        setCanSetManualLocation(false);
+        map.getCanvas().style.cursor = '';
+        const point: [number, number] = [event.lngLat.lng, event.lngLat.lat];
+        drawManualPoint(map, point);
+        map.setMaxBounds(null);
+        const maxZoom = map.getMaxZoom() ?? MAX_ZOOM_3D;
+        map.flyTo({ center: point, zoom: Math.min(17.5, maxZoom), pitch: map.getPitch(), bearing: map.getBearing(), duration: 900, essential: true });
+        setMessage('Manual pin placed where you tapped. This is not a GPS reading.');
+        return;
+      }
+      const hitLayers = ['campus-place-pin-hit', 'campus-private-pin-hit'].filter((layerId) => Boolean(map.getLayer(layerId)));
+      const hit = hitLayers.length ? map.queryRenderedFeatures(event.point, { layers: hitLayers })[0] : undefined;
+      const hitId = hit?.properties?.id;
+      if (typeof hitId === 'string' && hitId) {
+        placePinClickCb.current?.(hitId);
+        return;
+      }
+      if (mapClickEnabledRef.current) {
+        mapClickCb.current?.(event.lngLat.lng, event.lngLat.lat);
+      }
+    });
+
+    map.on('mousemove', (event) => {
+      const hitLayers = ['campus-place-pin-hit', 'campus-private-pin-hit'].filter((layerId) => Boolean(map.getLayer(layerId)));
+      const hit = hitLayers.length ? map.queryRenderedFeatures(event.point, { layers: hitLayers }).length > 0 : false;
+      map.getCanvas().style.cursor = mapClickEnabledRef.current ? 'crosshair' : hit ? 'pointer' : '';
     });
 
     map.once('load', () => {
@@ -289,6 +345,23 @@ export default function CampusSatelliteMap({
       // pitch only; incomplete DEM tiles previously created large warped gaps.
       map.setLayoutProperty('satellite-2d', 'visibility', 'visible');
       map.setLayoutProperty('satellite-3d', 'visibility', 'none');
+      const featureCollection = (items: Array<{ id: string; name: string; longitude: number; latitude: number }>) => ({
+        type: 'FeatureCollection' as const,
+        features: items.filter((item) => Number.isFinite(item.longitude) && Number.isFinite(item.latitude))
+          .map((item) => ({ type: 'Feature' as const, properties: { id: item.id, name: item.name }, geometry: { type: 'Point' as const, coordinates: [item.longitude, item.latitude] } })),
+      });
+      map.addSource('campus-place-pins', { type: 'geojson', data: featureCollection(placePinsRef.current) });
+      map.addLayer({ id: 'campus-place-pin-hit', type: 'circle', source: 'campus-place-pins', paint: { 'circle-radius': 17, 'circle-color': '#32CD32', 'circle-opacity': 0.01 } });
+      map.addLayer({ id: 'campus-place-pin', type: 'circle', source: 'campus-place-pins', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 14, 5, 19, 9], 'circle-color': '#32CD32', 'circle-stroke-color': '#00000E', 'circle-stroke-width': 2.5 } });
+      map.addLayer({ id: 'campus-place-pin-label', type: 'symbol', source: 'campus-place-pins', layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 11, 'text-offset': [0, 1.35], 'text-anchor': 'top', 'text-max-width': 14 }, paint: { 'text-color': '#E1EBC8', 'text-halo-color': '#00000E', 'text-halo-width': 1.5 } });
+      map.addSource('campus-private-pins', { type: 'geojson', data: featureCollection(privatePlacePinsRef.current) });
+      map.addLayer({ id: 'campus-private-pin-hit', type: 'circle', source: 'campus-private-pins', paint: { 'circle-radius': 17, 'circle-color': '#E1EBC8', 'circle-opacity': 0.01 } });
+      map.addLayer({ id: 'campus-private-pin', type: 'circle', source: 'campus-private-pins', paint: { 'circle-radius': 8, 'circle-color': '#E1EBC8', 'circle-stroke-color': '#32CD32', 'circle-stroke-width': 3 } });
+      map.addSource('campus-draft-pin', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      map.addLayer({ id: 'campus-draft-pin-halo', type: 'circle', source: 'campus-draft-pin', paint: { 'circle-radius': 18, 'circle-color': '#32CD32', 'circle-opacity': 0.25 } });
+      map.addLayer({ id: 'campus-draft-pin-dot', type: 'circle', source: 'campus-draft-pin', paint: { 'circle-radius': 8, 'circle-color': '#32CD32', 'circle-stroke-color': '#00000E', 'circle-stroke-width': 3 } });
+      const draft = draftPinRef.current;
+      if (draft) (map.getSource('campus-draft-pin') as maplibregl.GeoJSONSource).setData({ type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [draft.longitude, draft.latitude] } }] });
       readyCb.current?.(map);
       actionsCb.current?.(actionsRef.current);
       map.resize();
