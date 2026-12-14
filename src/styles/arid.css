@@ -1681,3 +1681,16 @@ html.arid-auth-page body { overscroll-behavior: none; }
   }
   html.arid-auth-page body { overscroll-behavior-y: contain; }
 }
+
+/* Contributor place-pin selection on the public campus map. */
+.arid-pin-placement-banner { position: absolute; z-index: 40; top: max(18px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; width: min(520px, calc(100% - 28px)); padding: 11px 13px; border: 1px solid rgba(50,205,50,.65); border-radius: 15px; background: rgba(0,0,14,.94); color: #E1EBC8; box-shadow: 0 12px 35px rgba(0,0,0,.25); font-size: 12px; font-weight: 700; }
+.arid-pin-placement-banner svg { color: #32CD32; flex: 0 0 auto; }
+.arid-pin-placement-banner span { flex: 1; }
+.arid-pin-placement-banner button { border: 1px solid rgba(225,235,200,.35); border-radius: 10px; padding: 7px 10px; background: transparent; color: #E1EBC8; font-weight: 750; }
+.arid-campus-pill { display: inline-flex; align-items: center; gap: 7px; border: 0; padding: 0; background: transparent; color: inherit; cursor: pointer; font: inherit; }
+
+/* Published campus details added from the verified D1 place record. */
+.arid-detail-extra { margin-top: 10px; }
+.arid-detail-extra p { overflow-wrap: anywhere; }
+.arid-detail-extra p b { color: var(--text); font-weight: 750; }
+.arid-detail-extra a { color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; }
