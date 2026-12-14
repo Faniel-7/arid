@@ -61,6 +61,7 @@ export function buildSatelliteStyle(
 ): StyleSpecification {
   return {
     version: 8,
+    glyphs: 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf',
     sources: {
       // Both modes use the same level-19 imagery. The 3D layer must not have
       // a lower detail ceiling than 2D, or it looks visibly softer when toggled.
