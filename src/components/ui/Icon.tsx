@@ -11,7 +11,8 @@ export type IconName =
   | 'chevron-right' | 'chevron-left' | 'chevron-down' | 'chevron-up' | 'close' | 'bookmark' | 'bookmark-check'
   | 'bookmark-minus' | 'compass' | 'heart' | 'navigation' | 'more' | 'plus' | 'minus'
   | 'locate' | 'map' | 'arrow-left' | 'share' | 'info' | 'sun' | 'moon' | 'monitor'
-  | 'check' | 'help' | 'mail' | 'trash' | 'tag' | 'megaphone' | 'refresh' | 'clock';
+  | 'check' | 'help' | 'mail' | 'trash' | 'tag' | 'megaphone' | 'refresh' | 'clock'
+  | 'map-pin' | 'map-pin-plus' | 'image-plus';
 
 const paths: Record<IconName, React.ReactNode> = {
   pin: <><path d="M20 10c0 5.25-8 11-8 11S4 15.25 4 10a8 8 0 1 1 16 0Z" /><circle cx="12" cy="10" r="2.5" /></>,
@@ -57,6 +58,9 @@ const paths: Record<IconName, React.ReactNode> = {
   megaphone: <><path d="m3 11 18-6v14L3 13v-2Z" /><path d="M7 14.3 9 21h4l-2.3-5.3M3 11v2" /></>,
   refresh: <><path d="M20 7v5h-5M4 17v-5h5" /><path d="M5.6 9a7 7 0 0 1 11.6-2L20 12M4 12l2.8 5a7 7 0 0 0 11.6-2" /></>,
   clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
+  'map-pin': <><path d="M20 10c0 5.25-8 11-8 11S4 15.25 4 10a8 8 0 1 1 16 0Z" /><circle cx="12" cy="10" r="2.5" /></>,
+  'map-pin-plus': <><path d="M18 10c0 4.6-6 9.4-6 9.4S6 14.6 6 10a6 6 0 1 1 12 0Z" /><circle cx="12" cy="10" r="2" /><path d="M19 17v5m-2.5-2.5h5" /></>,
+  'image-plus': <><rect x="3" y="4" width="15" height="15" rx="2" /><circle cx="8.5" cy="9" r="1.5" /><path d="m5 16 4-4 3 3 2-2 4 4M20 7v6m-3-3h6" /></>,
 };
 
 export interface IconProps {
