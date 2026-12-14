@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import CampusSatelliteMap, { type CampusSatelliteMapActions } from '../CampusSatelliteMap.web';
 import { MOCK_PLACES } from '../data/mockPlaces';
 import type { CampusPlace, MainTab, PlaceFilter } from '../types/place';
@@ -11,6 +11,8 @@ import { Icon, type IconName } from '../components/ui/Icon';
 import { IconButton } from '../components/ui/IconButton';
 import { SearchBar } from '../components/ui/SearchBar';
 import { PublicSubmissionPanel } from '../components/forms/PublicSubmissionPanel';
+import { PlaceSuggestionPanel } from '../components/forms/PlaceSuggestionPanel';
+import { getCampus, getCampusPlaces, getPlace, type ApiPlace, type MemberPlaceSubmission } from '../lib/arid-api';
 import type { ThemePreference } from '../theme/tokens';
 
 interface MapHomeScreenProps {
@@ -18,17 +20,21 @@ interface MapHomeScreenProps {
 }
 
 type SheetMode = 'explore' | 'search' | 'details' | 'tab';
-type MoreSection = 'menu' | 'settings' | 'feedback';
+type MoreSection = 'menu' | 'settings' | 'feedback' | 'suggest-place';
 
 const SAVED_PLACES_KEY = 'arid.saved-place-ids.v1';
 const THEME_PREFERENCE_KEY = 'arid.theme-preference.v1';
+const PREVIEW_PUBLIC_DIRECTORY_KEY = 'arid.preview.public-directory.v1';
+
+interface PublicMapPin { id: string; name: string; latitude: number; longitude: number }
+interface DirectoryCategory { value: string; label: string; icon?: IconName }
 
 function readSavedPlaceIds(): string[] {
   try {
     const raw = window.localStorage.getItem(SAVED_PLACES_KEY);
     const value: unknown = raw ? JSON.parse(raw) : [];
     return Array.isArray(value)
-      ? value.filter((id): id is string => typeof id === 'string' && MOCK_PLACES.some((place) => place.id === id))
+      ? value.filter((id): id is string => typeof id === 'string')
       : [];
   } catch {
     return [];
@@ -55,6 +61,17 @@ const filters: { value: PlaceFilter; label: string; icon?: IconName }[] = [
 
 export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
   const [mapActions, setMapActions] = useState<CampusSatelliteMapActions | null>(null);
+  const [memberAccessReturn] = useState(() => new URLSearchParams(window.location.search).get('openSuggestPlace') === '1');
+  const [directoryPlaces, setDirectoryPlaces] = useState<CampusPlace[]>(MOCK_PLACES);
+  const [mapPlacePins, setMapPlacePins] = useState<PublicMapPin[]>([]);
+  const [directoryCategories, setDirectoryCategories] = useState<DirectoryCategory[]>(filters);
+  const [directoryLive, setDirectoryLive] = useState(false);
+  const [directoryLocalPreview, setDirectoryLocalPreview] = useState(false);
+  const [memberSubmissions, setMemberSubmissions] = useState<MemberPlaceSubmission[]>([]);
+  const [suggestionPoint, setSuggestionPoint] = useState<{ longitude: number; latitude: number } | null>(null);
+  const [pinPlacementActive, setPinPlacementActive] = useState(false);
+  const adminTapRef = useRef<{ count: number; startedAt: number }>({ count: 0, startedAt: 0 });
+  const selectedPlaceIdRef = useRef<string | null>(null);
   const [sheetMode, setSheetMode] = useState<SheetMode>('explore');
   const [activeTab, setActiveTab] = useState<MainTab>('map');
   const [filter, setFilter] = useState<PlaceFilter>('all');
@@ -68,6 +85,105 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
   const [systemPrefersDark, setSystemPrefersDark] = useState(() => window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false);
   const resolvedTheme = themePreference === 'system' ? (systemPrefersDark ? 'dark' : 'light') : themePreference;
+
+  useEffect(() => {
+    let active = true;
+    let timer: number | null = null;
+    const loadDirectory = async () => {
+      try {
+        const [campusResponse, firstPage] = await Promise.all([getCampus(), getCampusPlaces({ limit: 50 })]);
+        const allPlaces = [...firstPage.items];
+        let offset = firstPage.page.offset + firstPage.items.length;
+        let hasMore = firstPage.page.hasMore;
+        // The public endpoint caps each page at 50. Fetch subsequent pages so
+        // every published, verified place receives a marker, not just the first page.
+        for (let page = 0; hasMore && page < 20; page += 1) {
+          const next = await getCampusPlaces({ limit: 50, offset });
+          allPlaces.push(...next.items);
+          offset = next.page.offset + next.items.length;
+          hasMore = next.page.hasMore;
+        }
+        if (!active) return;
+        const mapped: CampusPlace[] = allPlaces.map((place) => ({
+          id: place.id,
+          name: place.name,
+          category: (['building', 'office', 'facility', 'department', 'service'].includes(place.categoryKey) ? place.categoryKey : 'building') as CampusPlace['category'],
+          categoryKey: place.categoryKey,
+          categoryLabel: place.categoryLabel,
+          subtitle: place.subtitle || place.shortDescription || place.categoryLabel,
+          description: place.description || place.shortDescription || '',
+          isMock: false,
+        }));
+        setDirectoryPlaces(mapped);
+        setMapPlacePins(allPlaces.filter((place) => place.latitude !== null && place.longitude !== null).map((place) => ({
+          id: place.id, name: place.name, latitude: place.latitude as number, longitude: place.longitude as number,
+        })));
+        const apiCategories = campusResponse.categories.map((category) => ({
+          value: category.key,
+          label: category.label,
+          icon: (['building', 'building-2', 'briefcase', 'grid', 'users', 'graduation-cap', 'landmark', 'tag', 'pin'].includes(category.icon) ? category.icon : undefined) as IconName | undefined,
+        }));
+        setDirectoryCategories([{ value: 'all', label: 'All' }, ...apiCategories]);
+        setDirectoryLive(true);
+        setDirectoryLocalPreview(false);
+      } catch {
+        // Local administrator preview uses a shared, browser-only directory snapshot.
+        // Production never trusts this store; its map data comes exclusively from the Worker API.
+        try {
+          const raw = window.localStorage.getItem(PREVIEW_PUBLIC_DIRECTORY_KEY);
+          const snapshot = raw ? JSON.parse(raw) as { places?: Array<Record<string, unknown>>; categories?: Array<Record<string, unknown>> } : null;
+          const categories = Array.isArray(snapshot?.categories) ? snapshot!.categories! : [];
+          const publicPlaces = Array.isArray(snapshot?.places) ? snapshot!.places!.filter((place) =>
+            place.status === 'Published' && place.verificationStatus === 'verified' &&
+            typeof place.name === 'string' && typeof place.id === 'string' &&
+            typeof place.lat === 'string' && typeof place.lng === 'string' &&
+            place.lat.trim() !== '' && place.lng.trim() !== '' &&
+            Number.isFinite(Number(place.lat)) && Number.isFinite(Number(place.lng)) &&
+            categories.some((category) => category.key === place.categoryKey && category.visible !== false && category.isActive !== false),
+          ) : [];
+          if (publicPlaces.length || categories.length) {
+            const mapped: CampusPlace[] = publicPlaces.map((place) => {
+              const category = categories.find((item) => item.key === place.categoryKey);
+              const categoryKey = String(place.categoryKey ?? 'building');
+              const knownCategory = ['building', 'office', 'facility', 'department', 'service'].includes(categoryKey) ? categoryKey : 'building';
+              return {
+                id: String(place.id), name: String(place.name), category: knownCategory as CampusPlace['category'],
+                categoryKey, categoryLabel: String(category?.name ?? categoryKey),
+                subtitle: String(place.description ?? category?.name ?? ''), description: String(place.description ?? ''),
+                isMock: false, isLocalPreview: true,
+              };
+            });
+            setDirectoryPlaces(mapped);
+            setMapPlacePins(publicPlaces.map((place) => ({ id: String(place.id), name: String(place.name), latitude: Number(place.lat), longitude: Number(place.lng) })));
+            setDirectoryCategories([{ value: 'all', label: 'All' }, ...categories.filter((category) => category.visible !== false && category.isActive !== false).map((category) => ({ value: String(category.key), label: String(category.name) }))]);
+            setDirectoryLocalPreview(true);
+            setDirectoryLive(false);
+          }
+        } catch {
+          // Keep the clearly-labelled sample directory if neither D1 nor local preview data is available.
+        }
+      }
+    };
+    void loadDirectory();
+    const refresh = () => { void loadDirectory(); };
+    const handleStorage = (event: StorageEvent) => {
+      if (!event.key || event.key === PREVIEW_PUBLIC_DIRECTORY_KEY) refresh();
+    };
+    window.addEventListener('focus', refresh);
+    window.addEventListener('storage', handleStorage);
+    timer = window.setInterval(refresh, 10_000);
+    return () => { active = false; window.removeEventListener('focus', refresh); window.removeEventListener('storage', handleStorage); if (timer !== null) window.clearInterval(timer); };
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('openSuggestPlace') === '1') {
+      setActiveTab('more'); setSheetMode('tab'); setMoreSection('suggest-place'); setSheetExpanded(true);
+      params.delete('openSuggestPlace');
+      const clean = new URL(window.location.href); clean.searchParams.delete('openSuggestPlace');
+      window.history.replaceState({}, '', clean.toString());
+    }
+  }, []);
 
   useEffect(() => {
     try { window.localStorage.setItem(SAVED_PLACES_KEY, JSON.stringify(savedPlaceIds)); } catch { /* Storage may be unavailable in private browsing. */ }
@@ -88,12 +204,34 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
     return () => media.removeEventListener?.('change', update);
   }, []);
 
-  const filteredPlaces = useMemo(() => MOCK_PLACES.filter((place) => {
-    const matchesCategory = filter === 'all' || place.category === filter;
+  const filteredPlaces = useMemo(() => directoryPlaces.filter((place) => {
+    const matchesCategory = filter === 'all' || (place.categoryKey ?? place.category) === filter;
     const q = query.trim().toLocaleLowerCase();
     const matchesQuery = !q || `${place.name} ${place.subtitle} ${place.description}`.toLocaleLowerCase().includes(q);
     return matchesCategory && matchesQuery;
-  }), [filter, query]);
+  }), [directoryPlaces, filter, query]);
+
+  const handleHiddenAdminTap = () => {
+    const now = Date.now();
+    if (now - adminTapRef.current.startedAt > 2200) adminTapRef.current = { count: 0, startedAt: now };
+    adminTapRef.current.count += 1;
+    if (adminTapRef.current.count >= 5) {
+      adminTapRef.current = { count: 0, startedAt: 0 };
+      window.location.assign('/admin');
+    }
+  };
+
+  const startPinPlacement = () => {
+    setPinPlacementActive(true);
+    setActiveTab('map'); setSheetMode('explore'); setSheetExpanded(false);
+  };
+  const cancelPinPlacement = () => setPinPlacementActive(false);
+  const handleSuggestionMapClick = (longitude: number, latitude: number) => {
+    setSuggestionPoint({ longitude, latitude });
+    setPinPlacementActive(false);
+    setActiveTab('more'); setSheetMode('tab'); setMoreSection('suggest-place'); setSheetExpanded(true);
+  };
+  const handleMemberSubmissions = useCallback((items: MemberPlaceSubmission[]) => setMemberSubmissions(items), []);
 
   const openSearch = (nextFilter: PlaceFilter = 'all') => {
     setFilter(nextFilter);
@@ -105,10 +243,40 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
 
   const openPlace = (place: CampusPlace) => {
     setDetailsReturnTab(activeTab);
+    selectedPlaceIdRef.current = place.id;
     setSelectedPlace(place);
     setSheetMode('details');
     setSheetExpanded(true);
     setActiveTab('map');
+    if (!place.isMock && !place.isLocalPreview) {
+      // Fetch the published public detail DTO so approved photos, hours,
+      // entrances and verified metadata appear on the place card, not just its pin.
+      void getPlace(place.id).then((details) => {
+        if (selectedPlaceIdRef.current !== place.id) return;
+        const openingHours = details.openingHours.map((item) => {
+          const day = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][item.weekday] ?? 'Day';
+          return item.isClosed ? `${day}: Closed` : item.opensAt && item.closesAt ? `${day}: ${item.opensAt}–${item.closesAt}` : '';
+        }).filter(Boolean).join(' · ');
+        const photo = details.photos[0];
+        const floors = details.floors.length ? details.floors.map((floor) => floor.floorName).filter(Boolean).join(', ') : '';
+        const entrances = details.entrances.length ? `${details.entrances.length} public ${details.entrances.length === 1 ? 'entrance' : 'entrances'}` : '';
+        setSelectedPlace((current) => current?.id === place.id ? {
+          ...current,
+          subtitle: details.place.subtitle || details.place.shortDescription || current.subtitle,
+          description: details.place.description || details.place.shortDescription || current.description,
+          imageUrl: photo?.url,
+          imageAlt: photo?.altText || `${place.name} at Endayesus Campus`,
+          openingHoursSummary: openingHours || undefined,
+          floorsSummary: floors || (details.place.floorCount ? `${details.place.floorCount} floors` : undefined),
+          entrancesSummary: entrances || undefined,
+          contactEmail: details.place.contactEmail,
+          contactPhone: details.place.contactPhone,
+          websiteUrl: details.place.websiteUrl,
+        } : current);
+      }).catch(() => {
+        // The published list entry remains usable even if extended details are unavailable.
+      });
+    }
   };
 
   const handleTabChange = (tab: MainTab) => {
@@ -155,7 +323,7 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
 
   const renderCategoryFilters = (openOnSelect = false) => (
     <div className="arid-category-row" role="group" aria-label="Filter places by category">
-      {filters.map((item) => (
+      {directoryCategories.map((item) => (
         <CategoryChip
           key={item.value}
           value={item.value}
@@ -170,8 +338,8 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
 
   const renderExploreSheet = () => {
     const countFor = (category: PlaceFilter) => category === 'all'
-      ? MOCK_PLACES.length
-      : MOCK_PLACES.filter((place) => place.category === category).length;
+      ? directoryPlaces.length
+      : directoryPlaces.filter((place) => (place.categoryKey ?? place.category) === category).length;
 
     return (
       <BottomSheet
@@ -187,12 +355,12 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
             <div className="arid-explore-title-row">
               <div>
                 <h2>Explore campus</h2>
-                <p>{MOCK_PLACES.length} sample places in the directory</p>
+                <p>{directoryPlaces.length} {directoryLive ? 'verified public places' : 'sample places in the directory'}</p>
               </div>
               <span className="arid-explore-count">Endayesus</span>
             </div>
             <div className="arid-map-place-carousel" aria-label="Campus places">
-              {MOCK_PLACES.map((place, index) => (
+              {directoryPlaces.map((place, index) => (
                 <button
                   key={place.id}
                   type="button"
@@ -202,7 +370,7 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
                   <span className="arid-map-place-card__number">{String(index + 1).padStart(2, '0')}</span>
                   <span className="arid-map-place-card__copy">
                     <strong>{place.name}</strong>
-                    <small>{place.subtitle} · Sample listing</small>
+                    <small>{place.subtitle}{place.isMock ? ' · Sample listing' : ''}</small>
                   </span>
                 </button>
               ))}
@@ -217,22 +385,22 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
               <button type="button" className="arid-explore-tile arid-explore-tile--offices" onClick={() => openSearch('office')}>
                 <Icon name="briefcase" size={22} />
                 <strong>Offices</strong>
-                <small>{countFor('office')} sample places</small>
+                <small>{countFor('office')} {directoryLive ? 'places' : 'sample places'}</small>
               </button>
               <button type="button" className="arid-explore-tile arid-explore-tile--facilities" onClick={() => openSearch('facility')}>
                 <Icon name="grid" size={22} />
                 <strong>Facilities</strong>
-                <small>{countFor('facility')} sample places</small>
+                <small>{countFor('facility')} {directoryLive ? 'places' : 'sample places'}</small>
               </button>
               <button type="button" className="arid-explore-tile arid-explore-tile--departments" onClick={() => openSearch('department')}>
                 <Icon name="building" size={22} />
                 <strong>Departments</strong>
-                <small>{countFor('department')} sample places</small>
+                <small>{countFor('department')} {directoryLive ? 'places' : 'sample places'}</small>
               </button>
               <button type="button" className="arid-explore-tile arid-explore-tile--services" onClick={() => openSearch('service')}>
                 <Icon name="users" size={22} />
                 <strong>Services</strong>
-                <small>{countFor('service')} sample places</small>
+                <small>{countFor('service')} {directoryLive ? 'places' : 'sample places'}</small>
               </button>
               <button type="button" className="arid-explore-tile arid-explore-tile--all" onClick={() => openSearch('all')}>
                 <Icon name="map" size={22} />
@@ -242,11 +410,11 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
             </div>
             <div className="arid-popular-heading"><h3>Campus places</h3><span>Browse directory</span></div>
             <div className="arid-popular-list">
-              {MOCK_PLACES.map((place) => (
+              {directoryPlaces.map((place) => (
                 <PlaceCard key={place.id} place={place} onClick={openPlace} />
               ))}
             </div>
-            <p className="arid-mock-note">Directory entries are illustrative until verified campus data is added.</p>
+            {!directoryLive && <p className="arid-mock-note">Directory entries are illustrative until the live verified campus directory is connected.</p>}
           </div>
         )}
       </BottomSheet>
@@ -297,7 +465,7 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
   };
 
   const renderPlaceHero = (place: CampusPlace) => place.imageUrl ? (
-    <img className="arid-place-hero" src={place.imageUrl} alt={`${place.name}`} />
+    <img className="arid-place-hero" src={place.imageUrl} alt={place.imageAlt || place.name} />
   ) : (
     <div className="arid-place-hero arid-place-hero--placeholder" role="img" aria-label="Illustrative building image placeholder">
       <div className="arid-hero-sun" />
@@ -322,7 +490,7 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
           <IconButton icon="arrow-left" label="Back to previous place list" onClick={backFromDetails} />
           <div className="arid-detail-tags">
             <span>{categoryLabel}</span>
-            <span className="arid-detail-unverified">Sample listing</span>
+            {selectedPlace.isMock && <span className="arid-detail-unverified">Sample listing</span>}
           </div>
           <IconButton icon='heart' className={isSaved ? 'is-saved' : ''} label={isSaved ? 'Remove saved place' : 'Save place'} onClick={() => toggleSaved(selectedPlace)} />
         </div>
@@ -332,8 +500,9 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
           <div className="arid-detail-info">
             <strong>About this place</strong>
             <p>{selectedPlace.description}</p>
-            <span className="arid-detail-demo-label">This sample entry has not yet been verified by the campus.</span>
+            {selectedPlace.isMock && <span className="arid-detail-demo-label">This sample entry has not yet been verified by the campus.</span>}
           </div>
+          {(selectedPlace.openingHoursSummary || selectedPlace.floorsSummary || selectedPlace.entrancesSummary || selectedPlace.contactEmail || selectedPlace.contactPhone || selectedPlace.websiteUrl) && <div className="arid-detail-info arid-detail-extra"><strong>Visitor information</strong>{selectedPlace.openingHoursSummary && <p><b>Hours:</b> {selectedPlace.openingHoursSummary}</p>}{selectedPlace.floorsSummary && <p><b>Floors:</b> {selectedPlace.floorsSummary}</p>}{selectedPlace.entrancesSummary && <p><b>Access:</b> {selectedPlace.entrancesSummary}</p>}{selectedPlace.contactEmail && <p><b>Email:</b> <a href={`mailto:${selectedPlace.contactEmail}`}>{selectedPlace.contactEmail}</a></p>}{selectedPlace.contactPhone && <p><b>Phone:</b> <a href={`tel:${selectedPlace.contactPhone}`}>{selectedPlace.contactPhone}</a></p>}{selectedPlace.websiteUrl && <p><a href={selectedPlace.websiteUrl} target="_blank" rel="noreferrer">Official website</a></p>}</div>}
           <button type="button" className="arid-primary-action" onClick={() => { setActiveTab('directions'); setSheetMode('tab'); }}>
             <Icon name="navigation" size={18} /> View directions
           </button>
@@ -344,7 +513,7 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
 
   const renderTabSheet = () => {
     if (activeTab === 'saved') {
-      const savedPlaces = MOCK_PLACES.filter((place) => savedPlaceIds.includes(place.id));
+      const savedPlaces = directoryPlaces.filter((place) => savedPlaceIds.includes(place.id));
       return (
         <BottomSheet className="arid-sheet--expanded arid-sheet--tab" expanded onDrag={(direction) => { if (direction === 'down') handleTabChange('map'); }} onHandleClick={() => handleTabChange('map')} label="Close saved places">
           <div className="arid-sheet-header"><div><h2>Saved places</h2><p>{savedPlaces.length} {savedPlaces.length === 1 ? 'place' : 'places'} saved on this device</p></div><IconButton icon="close" label="Close saved places" onClick={() => handleTabChange('map')} /></div>
@@ -391,9 +560,11 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
 
     return (
       <BottomSheet className={`arid-sheet--expanded arid-sheet--tab${moreSection === 'settings' || moreSection === 'feedback' ? ' arid-sheet--settings' : ''}`} expanded onDrag={(direction) => { if (direction === 'down') handleTabChange('map'); }} onHandleClick={() => handleTabChange('map')} label="Close more panel">
-        {moreSection === 'feedback' ? (
+        {moreSection === 'suggest-place' ? (
+          <div className="arid-settings-content arid-feedback-mobile-content"><PlaceSuggestionPanel theme={resolvedTheme} selectedPoint={suggestionPoint} onChoosePin={startPinPlacement} onBack={() => setMoreSection('menu')} onSubmissionsUpdated={handleMemberSubmissions} checkSession={memberAccessReturn}/></div>
+        ) : moreSection === 'feedback' ? (
           <div className="arid-settings-content arid-feedback-mobile-content">
-            <PublicSubmissionPanel theme={resolvedTheme} onBack={() => setMoreSection('menu')} />
+            <PublicSubmissionPanel theme={resolvedTheme} onBack={() => setMoreSection('menu')} onSuggestPlace={() => { setMoreSection('suggest-place'); setActiveTab('more'); setSheetMode('tab'); setSheetExpanded(true); }} />
           </div>
         ) : moreSection === 'settings' ? (
           <>
@@ -440,6 +611,7 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
               <button type="button" onClick={() => setMoreSection('settings')}><Icon name="settings" /><span><strong>Settings</strong><small>Theme and app preferences</small></span><Icon name="chevron-right" /></button>
               <button type="button"><Icon name="info" /><span><strong>About ARID</strong><small>About this campus guide</small></span><Icon name="chevron-right" /></button>
               <button type="button" onClick={() => setMoreSection('feedback')}><Icon name="help" /><span><strong>Help & feedback</strong><small>Suggest a correction or report a problem</small></span><Icon name="chevron-right" /></button>
+              <button type="button" onClick={() => { setSuggestionPoint(null); setMoreSection('suggest-place'); }}><Icon name="pin" /><span><strong>Suggest a place</strong><small>Add a campus pin, details and photos for review</small></span><Icon name="chevron-right" /></button>
             </div>
           </>
         )}
@@ -448,7 +620,7 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
   };
 
   const renderDesktopSidebarContent = () => {
-    const savedPlaces = MOCK_PLACES.filter((place) => savedPlaceIds.includes(place.id));
+    const savedPlaces = directoryPlaces.filter((place) => savedPlaceIds.includes(place.id));
 
     if (sheetMode === 'details' && selectedPlace) {
       const isSaved = savedPlaceIds.includes(selectedPlace.id);
@@ -462,7 +634,8 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
           </div>
           <span className="arid-place-type"><Icon name="building" size={18} />{categoryLabel}</span>
           {renderPlaceHero(selectedPlace)}
-          <div className="arid-detail-info"><strong>Building information</strong><p>{selectedPlace.description}</p><span className="arid-detail-demo-label">Sample information · awaiting campus verification</span></div>
+          <div className="arid-detail-info"><strong>Building information</strong><p>{selectedPlace.description}</p>{selectedPlace.isMock && <span className="arid-detail-demo-label">Sample information · awaiting campus verification</span>}</div>
+          {(selectedPlace.openingHoursSummary || selectedPlace.floorsSummary || selectedPlace.entrancesSummary || selectedPlace.contactEmail || selectedPlace.contactPhone || selectedPlace.websiteUrl) && <div className="arid-detail-info arid-detail-extra"><strong>Visitor information</strong>{selectedPlace.openingHoursSummary && <p><b>Hours:</b> {selectedPlace.openingHoursSummary}</p>}{selectedPlace.floorsSummary && <p><b>Floors:</b> {selectedPlace.floorsSummary}</p>}{selectedPlace.entrancesSummary && <p><b>Access:</b> {selectedPlace.entrancesSummary}</p>}{selectedPlace.contactEmail && <p><b>Email:</b> <a href={`mailto:${selectedPlace.contactEmail}`}>{selectedPlace.contactEmail}</a></p>}{selectedPlace.contactPhone && <p><b>Phone:</b> <a href={`tel:${selectedPlace.contactPhone}`}>{selectedPlace.contactPhone}</a></p>}{selectedPlace.websiteUrl && <p><a href={selectedPlace.websiteUrl} target="_blank" rel="noreferrer">Official website</a></p>}</div>}
           <button type="button" className="arid-primary-action" onClick={() => handleTabChange('directions')}><Icon name="navigation" size={19} /> Get directions</button>
           <button type="button" className="arid-secondary-action" onClick={() => toggleSaved(selectedPlace)}><Icon name={isSaved ? 'bookmark-check' : 'bookmark'} size={19} />{isSaved ? 'Remove saved place' : 'Save place'}</button>
         </div>
@@ -483,9 +656,11 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
     }
 
     if (activeTab === 'more') {
-      return moreSection === 'feedback' ? (
+      return moreSection === 'suggest-place' ? (
+        <div className="arid-desktop-section arid-desktop-section--feedback"><PlaceSuggestionPanel theme={resolvedTheme} selectedPoint={suggestionPoint} onChoosePin={startPinPlacement} onBack={() => handleTabChange('map')} onSubmissionsUpdated={handleMemberSubmissions} checkSession={memberAccessReturn}/></div>
+      ) : moreSection === 'feedback' ? (
         <div className="arid-desktop-section arid-desktop-section--feedback">
-          <PublicSubmissionPanel compact theme={resolvedTheme} onBack={() => setMoreSection('menu')} />
+          <PublicSubmissionPanel compact theme={resolvedTheme} onBack={() => setMoreSection('menu')} onSuggestPlace={() => { setMoreSection('suggest-place'); setActiveTab('more'); setSheetMode('tab'); setSheetExpanded(true); }} />
         </div>
       ) : moreSection === 'settings' ? (
         <div className="arid-desktop-section arid-desktop-section--settings">
@@ -494,7 +669,7 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
           <section className="arid-appearance-setting"><div className="arid-appearance-setting__heading"><span className="arid-settings-icon"><Icon name="palette" size={21}/></span><span><strong>ARID color identity</strong><small>Lime + Ink Black + Pale Sage</small></span></div><div className="arid-brand-swatches"><span/><span/><span/></div></section>
         </div>
       ) : (
-        <div className="arid-desktop-section"><div className="arid-desktop-section-heading"><h2>More</h2><p>ARID campus guide</p></div><div className="arid-settings-list"><button type="button" onClick={() => setMoreSection('settings')}><Icon name="settings"/><span><strong>Settings</strong><small>Theme and app preferences</small></span><Icon name="chevron-right"/></button><button type="button"><Icon name="info"/><span><strong>About ARID</strong><small>About this campus guide</small></span><Icon name="chevron-right"/></button><button type="button" onClick={() => setMoreSection('feedback')}><Icon name="help"/><span><strong>Help & feedback</strong><small>Suggest a correction or report a problem</small></span><Icon name="chevron-right"/></button></div></div>
+        <div className="arid-desktop-section"><div className="arid-desktop-section-heading"><h2>More</h2><p>ARID campus guide</p></div><div className="arid-settings-list"><button type="button" onClick={() => setMoreSection('settings')}><Icon name="settings"/><span><strong>Settings</strong><small>Theme and app preferences</small></span><Icon name="chevron-right"/></button><button type="button"><Icon name="info"/><span><strong>About ARID</strong><small>About this campus guide</small></span><Icon name="chevron-right"/></button><button type="button" onClick={() => setMoreSection('feedback')}><Icon name="help"/><span><strong>Help & feedback</strong><small>Suggest a correction or report a problem</small></span><Icon name="chevron-right"/></button><button type="button" onClick={() => { setSuggestionPoint(null); setMoreSection('suggest-place'); }}><Icon name="pin"/><span><strong>Suggest a place</strong><small>Add a map pin, details and photos for review</small></span><Icon name="chevron-right"/></button></div></div>
       );
     }
 
@@ -511,7 +686,7 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
           )) : (
             <div className="arid-empty-state"><Icon name="search" size={30}/><strong>No places found</strong><span>Try another name or category.</span></div>
           )}
-          <p className="arid-list-note">Sample directory · locations are awaiting campus verification</p>
+          {!directoryLive && <p className="arid-list-note">Sample directory · locations are awaiting campus verification</p>}
         </div>
       </div>
     );
@@ -544,7 +719,7 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
     <aside className={`arid-desktop-sidebar${desktopSidebarOpen ? '' : ' is-collapsed'}`} aria-label="Campus navigation" aria-hidden={!desktopSidebarOpen}>
       <div className="arid-desktop-sidebar__inner">
         <div className="arid-desktop-brand-row">
-          <div className="arid-brand arid-brand--desktop"><span className="arid-brand__mark"><Icon name="pin" size={32}/></span><span className="arid-brand__text"><strong>ARID</strong><small>Endayesus Campus</small></span></div>
+          <div className="arid-brand arid-brand--desktop" onClick={handleHiddenAdminTap}><span className="arid-brand__mark"><Icon name="pin" size={32}/></span><span className="arid-brand__text"><strong>ARID</strong><small>Endayesus Campus</small></span></div>
         </div>
         <SearchBar value={query} onChange={setQuery} onFocus={() => { setActiveTab('map'); setSheetMode('search'); }} placeholder="Search buildings, offices..." />
         {renderCategoryFilters()}
@@ -565,18 +740,25 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
           style={{ position: 'absolute', inset: 0 }}
           showControls={false}
           onActionsReady={setMapActions}
+          placePins={mapPlacePins}
+          privatePlacePins={memberSubmissions.filter((item) => !item.published && item.latitude !== null && item.longitude !== null).map((item) => ({ id: item.id, name: item.placeName || 'My proposal', latitude: item.latitude as number, longitude: item.longitude as number }))}
+          draftPin={suggestionPoint}
+          mapClickEnabled={pinPlacementActive}
+          onMapClick={handleSuggestionMapClick}
+          onPlacePinClick={(id) => { const place = directoryPlaces.find((item) => item.id === id); if (place) openPlace(place); else if (memberSubmissions.some((item) => item.id === id)) { setActiveTab('more'); setSheetMode('tab'); setMoreSection('suggest-place'); setSheetExpanded(true); } }}
         />
         <div className="arid-map-top-scrim" aria-hidden="true" />
         <button type="button" className="arid-desktop-sidebar-toggle" onClick={() => setDesktopSidebarOpen((open) => !open)} aria-label={desktopSidebarOpen ? 'Hide navigation sidebar' : 'Show navigation sidebar'} aria-expanded={desktopSidebarOpen}>
           <Icon name={desktopSidebarOpen ? 'chevron-left' : 'chevron-right'} size={20}/>
         </button>
         <MapControls actions={mapActions} />
+        {pinPlacementActive && <div className="arid-pin-placement-banner"><Icon name="map-pin" size={18}/><span>Tap the campus map to place your suggested pin.</span><button type="button" onClick={cancelPinPlacement}>Cancel</button></div>}
       </section>
 
       {sheetMode === 'explore' && (
         <header className={`arid-top-ui arid-top-ui--${resolvedTheme} arid-mobile-home-header`}>
           <div className="arid-mobile-home-header__top">
-            <div className="arid-campus-pill"><Icon name="pin" size={18} /><span>Endayesus Campus</span></div>
+            <button type="button" className="arid-campus-pill" onClick={handleHiddenAdminTap} aria-label="Endayesus Campus"><Icon name="pin" size={18} /><span>Endayesus Campus</span></button>
             <button
               type="button"
               className="arid-theme-toggle"
