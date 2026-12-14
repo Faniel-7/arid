@@ -3,9 +3,15 @@
 TURNSTILE_SECRET=
 # Generate a random secret locally with: openssl rand -hex 32
 RATE_LIMIT_HMAC_SECRET=
-# Set these only when testing admin access through a configured Cloudflare Access app.
+# Shared Cloudflare Access team domain.
 ACCESS_TEAM_DOMAIN=https://YOUR-TEAM.cloudflareaccess.com
+# Audience tag for the separate administrator Access application.
 ACCESS_AUD=
 
 # Public site key for the browser widget; not a secret.
 TURNSTILE_SITE_KEY=YOUR_TURNSTILE_SITE_KEY
+
+# Separate Cloudflare Access application for public registered contributors.
+# Protect /api/v1/member/*; allow any email address and use verified email one-time PIN.
+# Set its Audience tag here; do not reuse the admin ACCESS_AUD.
+PUBLIC_ACCESS_AUD=
