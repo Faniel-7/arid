@@ -12,7 +12,8 @@ export type IconName =
   | 'bookmark-minus' | 'compass' | 'heart' | 'navigation' | 'more' | 'plus' | 'minus'
   | 'locate' | 'map' | 'arrow-left' | 'share' | 'info' | 'sun' | 'moon' | 'monitor'
   | 'check' | 'help' | 'mail' | 'trash' | 'tag' | 'megaphone' | 'refresh' | 'clock'
-  | 'map-pin' | 'map-pin-plus' | 'image-plus';
+  | 'map-pin' | 'map-pin-plus' | 'image-plus' | 'user' | 'user-round-check'
+  | 'arrow-right' | 'arrow-up-right' | 'route' | 'clipboard-list' | 'check-circle';
 
 const paths: Record<IconName, React.ReactNode> = {
   pin: <><path d="M20 10c0 5.25-8 11-8 11S4 15.25 4 10a8 8 0 1 1 16 0Z" /><circle cx="12" cy="10" r="2.5" /></>,
@@ -61,6 +62,13 @@ const paths: Record<IconName, React.ReactNode> = {
   'map-pin': <><path d="M20 10c0 5.25-8 11-8 11S4 15.25 4 10a8 8 0 1 1 16 0Z" /><circle cx="12" cy="10" r="2.5" /></>,
   'map-pin-plus': <><path d="M18 10c0 4.6-6 9.4-6 9.4S6 14.6 6 10a6 6 0 1 1 12 0Z" /><circle cx="12" cy="10" r="2" /><path d="M19 17v5m-2.5-2.5h5" /></>,
   'image-plus': <><rect x="3" y="4" width="15" height="15" rx="2" /><circle cx="8.5" cy="9" r="1.5" /><path d="m5 16 4-4 3 3 2-2 4 4M20 7v6m-3-3h6" /></>,
+  user: <><circle cx="12" cy="8" r="3.5" /><path d="M5 21a7 7 0 0 1 14 0" /></>,
+  'user-round-check': <><circle cx="10" cy="8" r="3.5" /><path d="M3.5 20a6.5 6.5 0 0 1 13 0" /><path d="m16.5 12.5 2 2 3.5-4" /></>,
+  'arrow-right': <><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></>,
+  'arrow-up-right': <><path d="m7 17 10-10" /><path d="M7 7h10v10" /></>,
+  route: <><circle cx="6" cy="18" r="2" /><circle cx="18" cy="6" r="2" /><path d="M8 18h2a4 4 0 0 0 4-4v-4a4 4 0 0 1 4-4" /></>,
+  'clipboard-list': <><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4.5V3h6v1.5M9 10h6m-6 4h6m-6 4h3" /></>,
+  'check-circle': <><circle cx="12" cy="12" r="9" /><path d="m7.5 12 3 3 6-6" /></>,
 };
 
 export interface IconProps {
