@@ -78,6 +78,42 @@ const Svg = ({ children }: { children: React.ReactNode }) => (
   </svg>
 );
 
+const MOBILE_MIN_ZOOM = 13;
+const MOBILE_CAMPUS_PADDING = { top: 88, right: 24, bottom: 252, left: 24 };
+
+function isMobileMapViewport(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia('(max-width: 760px)').matches;
+}
+
+function minimumZoomForViewport(): number {
+  return isMobileMapViewport() ? MOBILE_MIN_ZOOM : MIN_ZOOM;
+}
+
+function fitMobileCampus(map: maplibregl.Map, duration = 0): void {
+  // First fit the complete campus without the strict desktop boundary.
+  map.setMaxBounds(null);
+
+  // After fitting, allow a small amount of mobile panning around the
+  // visible home area, while preventing unrestricted travel across the map.
+  map.once('moveend', () => {
+    const visible = map.getBounds();
+    const longitudeBuffer = (visible.getEast() - visible.getWest()) * 0.12;
+    const latitudeBuffer = (visible.getNorth() - visible.getSouth()) * 0.12;
+
+    map.setMaxBounds([
+      [visible.getWest() - longitudeBuffer, visible.getSouth() - latitudeBuffer],
+      [visible.getEast() + longitudeBuffer, visible.getNorth() + latitudeBuffer],
+    ]);
+  });
+
+  map.fitBounds(CAMPUS_BOUNDS, {
+    padding: MOBILE_CAMPUS_PADDING,
+    maxZoom: HOME_ZOOM,
+    duration,
+    essential: true,
+  });
+}
+
 function cameraPitchForZoom(zoom: number): number {
   const t = Math.max(0, Math.min(1, (zoom - HOME_ZOOM) / (MAX_ZOOM_3D - HOME_ZOOM)));
   const eased = t * t * (3 - 2 * t);
@@ -269,7 +305,7 @@ export default function CampusSatelliteMap({
       style: buildSatelliteStyle(tileUrl, terrainTileUrl),
       center: HOME_CENTER,
       zoom: HOME_ZOOM,
-      minZoom: MIN_ZOOM,
+      minZoom: minimumZoomForViewport(),
       maxZoom: MAX_ZOOM_2D,
       maxBounds: CAMPUS_BOUNDS,
       pitch: 0,
@@ -365,6 +401,10 @@ export default function CampusSatelliteMap({
       readyCb.current?.(map);
       actionsCb.current?.(actionsRef.current);
       map.resize();
+      if (isMobileMapViewport()) {
+        fitMobileCampus(map);
+        zoomTargetRef.current = map.getZoom();
+      }
     });
 
     let imageryWarningShown = false;
@@ -384,8 +424,23 @@ export default function CampusSatelliteMap({
       }
     });
 
+    let wasMobileViewport = isMobileMapViewport();
     const resizeObserver = typeof ResizeObserver !== 'undefined'
-      ? new ResizeObserver(() => map.resize())
+      ? new ResizeObserver(() => {
+        map.resize();
+        const isMobile = isMobileMapViewport();
+        if (isMobile !== wasMobileViewport) {
+          wasMobileViewport = isMobile;
+          map.setMinZoom(isMobile ? MOBILE_MIN_ZOOM : MIN_ZOOM);
+          if (isMobile && !is3DRef.current && map.isStyleLoaded()) {
+            fitMobileCampus(map, 250);
+          } else if (!isMobile) {
+            // Restore the original strict campus boundary when returning
+            // from the mobile viewport to desktop.
+            map.setMaxBounds(CAMPUS_BOUNDS);
+          }
+        }
+      })
       : null;
     if (resizeObserver && host.current) resizeObserver.observe(host.current);
     return () => {
@@ -406,7 +461,7 @@ export default function CampusSatelliteMap({
     const currentTarget = zoomTargetRef.current ?? map.getZoom();
     const targetZoom = Math.min(
       is3D ? MAX_ZOOM_3D : MAX_ZOOM_2D,
-      Math.max(MIN_ZOOM, currentTarget + delta)
+      Math.max(map.getMinZoom() ?? minimumZoomForViewport(), currentTarget + delta)
     );
     map.easeTo({
       zoom: targetZoom,
@@ -421,6 +476,7 @@ export default function CampusSatelliteMap({
     const map = mapRef.current;
     if (!map) return;
     map.setMaxBounds(CAMPUS_BOUNDS);
+    map.setMinZoom(minimumZoomForViewport());
     map.setMaxZoom(MAX_ZOOM_2D);
     if (map.getLayer('user-location-dot')) map.removeLayer('user-location-dot');
     if (map.getLayer('user-accuracy-outline')) map.removeLayer('user-accuracy-outline');
@@ -439,14 +495,18 @@ export default function CampusSatelliteMap({
     map.setLayoutProperty('satellite-2d', 'visibility', 'visible');
     map.setLayoutProperty('satellite-3d', 'visibility', 'none');
     map.setTerrain(null);
-    map.flyTo({
-      center: HOME_CENTER,
-      zoom: HOME_ZOOM,
-      pitch: 0,
-      bearing: 0,
-      duration: 850,
-      essential: true,
-    });
+    if (isMobileMapViewport()) {
+      fitMobileCampus(map, 850);
+    } else {
+      map.flyTo({
+        center: HOME_CENTER,
+        zoom: HOME_ZOOM,
+        pitch: 0,
+        bearing: 0,
+        duration: 850,
+        essential: true,
+      });
+    }
   }, []);
 
   const toggle3D = useCallback(() => {
