@@ -187,6 +187,9 @@ html[data-theme="dark"], html[data-theme="dark"] body { color-scheme: dark; back
 .arid-map-controls.is-hidden { visibility: hidden; pointer-events: none; }
 .arid-map-controls .arid-icon-button { width: 48px; height: 48px; }
 .arid-map-mode-control { width: 48px; height: 40px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); color: var(--text); font-size: 14px; font-weight: 800; box-shadow: var(--float-shadow); cursor: pointer; }
+.arid-map-pins-control { min-width:66px; min-height:40px; display:flex; align-items:center; justify-content:center; gap:4px; padding:0 8px; border:1px solid var(--line-strong); border-radius:999px; background:var(--surface); color:var(--text); font-size:10px; font-weight:800; box-shadow:var(--float-shadow); cursor:pointer; }
+.arid-map-pins-control[aria-pressed="true"] { border-color:var(--lime); background:var(--accent-soft); }
+.arid-map-pins-control svg { width:16px; height:16px; flex:0 0 auto; color:var(--accent-text); }
 .arid-map-controls__zoom { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); box-shadow: var(--float-shadow); }
 .arid-map-controls__zoom .arid-icon-button { border: 0; border-radius: 0; box-shadow: none; }
 .arid-map-controls__zoom > span { height: 1px; margin: 0 10px; background: var(--line); }
@@ -1694,3 +1697,88 @@ html.arid-auth-page body { overscroll-behavior: none; }
 .arid-detail-extra p { overflow-wrap: anywhere; }
 .arid-detail-extra p b { color: var(--text); font-weight: 750; }
 .arid-detail-extra a { color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; }
+
+/* Compact ARID wordmark slot. The supplied transparent logo is placed at
+   /brand/arid-header-logo.png and the five-tap admin shortcut stays on it. */
+.arid-header-brand {
+  width: 164px;
+  height: 46px;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 4px 10px;
+  border: 1px solid rgba(50, 205, 50, .34);
+  border-radius: 13px;
+  background: #00000E;
+  box-shadow: 0 5px 18px rgba(0, 0, 0, .20);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.arid-header-brand img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.arid-header-brand__fallback { display: none; color: #E1EBC8; font-size: 25px; font-weight: 900; letter-spacing: -.9px; }
+.arid-header-brand.is-fallback .arid-header-brand__fallback { display: inline-block; }
+.arid-header-brand:focus-visible { outline: 3px solid #32CD32; outline-offset: 3px; }
+.arid-header-brand--mobile { width: 138px; height: 40px; border-radius: 11px; padding: 3px 9px; }
+.arid-header-brand--mobile .arid-header-brand__fallback { font-size: 22px; }
+.arid-header-brand--desktop { width: 166px; height: 46px; }
+.sr-only { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border: 0 !important; }
+.arid-mobile-home-header > .arid-search-bar { margin-top: 9px; }
+
+/* Directions now use the same quiet card language as Saved and More. */
+.arid-sheet--directions { padding: 16px 17px 20px; overflow-y: auto; background: var(--surface); color: var(--text); }
+.arid-direction-card, .arid-direction-empty { display: flex; align-items: center; gap: 13px; width: 100%; box-sizing: border-box; padding: 15px; border: 1px solid var(--line); border-radius: 17px; background: var(--surface-soft); color: var(--text); }
+.arid-direction-card__icon, .arid-direction-empty__icon { width: 46px; height: 46px; flex: 0 0 46px; display: grid; place-items: center; border-radius: 14px; background: var(--accent-soft); color: var(--accent-text); }
+.arid-direction-card__copy { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 4px; }
+.arid-direction-card__copy small { color: var(--muted); font-size: 11px; font-weight: 700; }
+.arid-direction-card__copy strong { color: var(--text); font-size: 15px; font-weight: 820; }
+.arid-direction-card__copy p, .arid-direction-empty p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.arid-direction-card__action { width: 37px; height: 37px; flex: 0 0 37px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); color: var(--text); cursor: pointer; }
+.arid-direction-empty { align-items: flex-start; flex-wrap: wrap; }
+.arid-direction-empty > div { min-width: 0; flex: 1; }
+.arid-direction-empty > div strong { display: block; margin: 1px 0 5px; font-size: 14px; font-weight: 820; }
+.arid-direction-find { min-height: 42px; width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 8px; margin-top: 3px; border: 1px solid var(--cta-bg); border-radius: 12px; background: var(--cta-bg); color: var(--cta-text); font-size: 13px; font-weight: 800; cursor: pointer; }
+.arid-direction-footnote { margin: 12px 2px 0; color: var(--muted); font-size: 11px; line-height: 1.45; }
+
+/* Signed-in and guest account settings share one clear account card. */
+.arid-account-setting { display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: 12px; align-items: center; margin: 8px 0 16px; padding: 15px; border: 1px solid var(--line-strong); border-radius: 18px; background: var(--surface-soft); }
+.arid-account-avatar { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 15px; background: var(--accent-soft); color: var(--accent-text); }
+.arid-account-copy { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.arid-account-copy strong { color: var(--text); font-size: 14px; font-weight: 820; }
+.arid-account-copy small { color: var(--muted); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
+.arid-account-actions { grid-column: 1 / -1; display: flex; gap: 9px; align-items: center; }
+.arid-account-action, .arid-account-signin { min-height: 42px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); color: var(--text); font-size: 12px; font-weight: 780; cursor: pointer; }
+.arid-account-action { flex: 1; justify-content: space-between; }
+.arid-account-signin { grid-column: 1 / -1; border-color: #32CD32; background: #32CD32; color: #00000E; }
+.arid-account-signout { min-height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; background: transparent; color: var(--muted); font-size: 12px; font-weight: 750; cursor: pointer; }
+.arid-account-setting button:focus-visible { outline: 3px solid var(--lime); outline-offset: 2px; }
+.arid-about-content { display: flex; flex-direction: column; gap: 12px; }
+.arid-about-card { padding: 20px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface-soft); }
+.arid-about-mark { display: inline-flex; align-items: center; justify-content: center; min-width: 70px; min-height: 35px; padding: 0 12px; border-radius: 10px; background: #00000E; color: #E1EBC8; font-size: 20px; font-weight: 900; letter-spacing: -.5px; }
+.arid-about-card h3 { margin: 16px 0 7px; color: var(--text); font-size: 19px; font-weight: 850; letter-spacing: -.3px; }
+.arid-about-card p { margin: 0 0 12px; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.arid-about-card small { color: var(--muted); font-size: 11px; line-height: 1.45; }
+.arid-startup-screen { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: #00000E; color: #E1EBC8; font: 13px/1.4 system-ui, sans-serif; }
+.arid-startup-mark { color: #32CD32; font-size: 29px; font-weight: 900; letter-spacing: -1px; }
+
+/* Help starts with three clear actions instead of dropping the visitor into a long form. */
+.arid-feedback-choices { display: grid; gap: 10px; }
+.arid-feedback-choice { display: grid; grid-template-columns: 44px minmax(0, 1fr) 20px; align-items: center; gap: 12px; min-height: 82px; padding: 13px; border: 1px solid var(--line-strong); border-radius: 17px; background: var(--surface); color: var(--text); text-align: left; cursor: pointer; transition: border-color .16s ease, transform .16s ease, background .16s ease; }
+.arid-feedback-choice:hover { border-color: var(--lime); background: var(--surface-soft); transform: translateY(-1px); }
+.arid-feedback-choice__icon { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 14px; background: var(--accent-soft); color: var(--accent-text); }
+.arid-feedback-choice > span:nth-child(2) { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.arid-feedback-choice strong { color: var(--text); font-size: 14px; font-weight: 820; }
+.arid-feedback-choice small { color: var(--muted); font-size: 11px; line-height: 1.45; }
+.arid-feedback-choice > svg:last-child { color: var(--muted); }
+.arid-feedback-choice--pin { border-color: color-mix(in srgb, var(--lime) 55%, var(--line)); background: color-mix(in srgb, var(--lime) 7%, var(--surface)); }
+.arid-feedback-form-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.arid-feedback-form-toolbar > span { color: var(--muted); font-size: 12px; font-weight: 760; }
+.arid-feedback-form-toolbar .arid-feedback-back { min-height: 36px; }
+
+@media (max-width: 760px) {
+  .arid-header-brand--mobile { width: 134px; height: 39px; }
+  .arid-direction-card, .arid-direction-empty { padding: 13px; }
+  .arid-feedback-choice { min-height: 78px; padding: 11px; }
+  .arid-account-setting { margin-top: 4px; }
+}
