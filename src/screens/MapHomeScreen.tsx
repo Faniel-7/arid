@@ -17,14 +17,20 @@ import type { ThemePreference } from '../theme/tokens';
 
 interface MapHomeScreenProps {
   className?: string;
+  member?: PublicMemberAccount | null;
+  onSignIn?: (returnToSuggestion?: boolean) => void;
+  onSignOut?: () => void | Promise<void>;
 }
 
 type SheetMode = 'explore' | 'search' | 'details' | 'tab';
-type MoreSection = 'menu' | 'settings' | 'feedback' | 'suggest-place';
+type MoreSection = 'menu' | 'settings' | 'feedback' | 'suggest-place' | 'my-submissions' | 'about';
+
+export interface PublicMemberAccount { id: string; email: string; displayName: string | null }
 
 const SAVED_PLACES_KEY = 'arid.saved-place-ids.v1';
 const THEME_PREFERENCE_KEY = 'arid.theme-preference.v1';
 const PREVIEW_PUBLIC_DIRECTORY_KEY = 'arid.preview.public-directory.v1';
+const PUBLIC_MAP_PINS_VISIBLE_KEY = 'arid.public-map-pins-visible.v1';
 
 interface PublicMapPin { id: string; name: string; latitude: number; longitude: number }
 interface DirectoryCategory { value: string; label: string; icon?: IconName }
@@ -59,11 +65,14 @@ const filters: { value: PlaceFilter; label: string; icon?: IconName }[] = [
   { value: 'service', label: 'Services', icon: 'users' },
 ];
 
-export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
+export function MapHomeScreen({ className = '', member = null, onSignIn, onSignOut }: MapHomeScreenProps) {
   const [mapActions, setMapActions] = useState<CampusSatelliteMapActions | null>(null);
-  const [memberAccessReturn] = useState(() => new URLSearchParams(window.location.search).get('openSuggestPlace') === '1');
   const [directoryPlaces, setDirectoryPlaces] = useState<CampusPlace[]>(MOCK_PLACES);
   const [mapPlacePins, setMapPlacePins] = useState<PublicMapPin[]>([]);
+  const [showPublicPlacePins, setShowPublicPlacePins] = useState(() => {
+    try { return window.localStorage.getItem(PUBLIC_MAP_PINS_VISIBLE_KEY) !== 'false'; }
+    catch { return true; }
+  });
   const [directoryCategories, setDirectoryCategories] = useState<DirectoryCategory[]>(filters);
   const [directoryLive, setDirectoryLive] = useState(false);
   const [directoryLocalPreview, setDirectoryLocalPreview] = useState(false);
@@ -190,6 +199,11 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
   }, [savedPlaceIds]);
 
   useEffect(() => {
+    try { window.localStorage.setItem(PUBLIC_MAP_PINS_VISIBLE_KEY, String(showPublicPlacePins)); }
+    catch { /* Map pin visibility is a local display preference only. */ }
+  }, [showPublicPlacePins]);
+
+  useEffect(() => {
     try { window.localStorage.setItem(THEME_PREFERENCE_KEY, themePreference); } catch { /* Storage may be unavailable in private browsing. */ }
     document.documentElement.dataset.theme = resolvedTheme;
     document.documentElement.style.colorScheme = resolvedTheme;
@@ -220,6 +234,45 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
       window.location.assign('/admin');
     }
   };
+
+  const renderHeaderBrand = (placement: 'mobile' | 'desktop') => (
+    <button
+      type="button"
+      className={`arid-header-brand arid-header-brand--${placement}`}
+      onClick={handleHiddenAdminTap}
+      aria-label="ARID campus map. Tap five times to open the administrator portal."
+      title="ARID"
+    >
+      <img
+        src="/brand/arid-header-logo.png"
+        alt="ARID"
+        onError={(event) => {
+          event.currentTarget.style.display = 'none';
+          event.currentTarget.parentElement?.classList.add('is-fallback');
+        }}
+      />
+      <span className="arid-header-brand__fallback" aria-hidden="true">ARID</span>
+      <span className="sr-only">Endayesus Campus</span>
+    </button>
+  );
+
+  const renderAccountSetting = () => (
+    <section className="arid-account-setting" aria-label="ARID account">
+      <span className="arid-account-avatar"><Icon name={member ? 'users' : 'user'} size={23}/></span>
+      <div className="arid-account-copy">
+        <strong>{member ? (member.displayName || 'ARID member') : 'Browsing as a guest'}</strong>
+        <small>{member ? member.email : 'Create an account to suggest places and follow reviews.'}</small>
+      </div>
+      {member ? (
+        <div className="arid-account-actions">
+          <button type="button" className="arid-account-action" onClick={() => setMoreSection('my-submissions')}>My submissions <Icon name="chevron-right" size={16}/></button>
+          <button type="button" className="arid-account-signout" onClick={() => { void onSignOut?.(); }}>Sign out</button>
+        </div>
+      ) : (
+        <button type="button" className="arid-account-signin" onClick={() => onSignIn?.(false)}>Sign in or create account <Icon name="arrow-up-right" size={16}/></button>
+      )}
+    </section>
+  );
 
   const startPinPlacement = () => {
     setPinPlacementActive(true);
@@ -534,38 +587,38 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
     }
     if (activeTab === 'directions') {
       return (
-        <BottomSheet className={`arid-sheet--expanded arid-sheet--tab arid-sheet--directions${selectedPlace ? ' has-destination' : ''}`} expanded onDrag={(direction) => { if (direction === 'down') handleTabChange('map'); }} onHandleClick={() => handleTabChange('map')} label="Close directions">
+        <BottomSheet className="arid-sheet--expanded arid-sheet--tab arid-sheet--directions" expanded onDrag={(direction) => { if (direction === 'down') handleTabChange('map'); }} onHandleClick={() => handleTabChange('map')} label="Close directions">
+          <div className="arid-sheet-header"><div><h2>Directions</h2><p>Choose a campus destination</p></div><IconButton icon="close" label="Close directions" onClick={() => handleTabChange('map')} /></div>
           {selectedPlace ? (
-            <div className="arid-walk-preview">
-              <div className="arid-walk-map">
-                <div className="arid-walk-turn-banner"><span className="arid-walk-turn-icon"><Icon name="navigation" size={22} /></span><span><strong>Route preview</strong><small>Illustrative path · not live navigation</small></span></div>
-                <svg className="arid-walk-route" viewBox="0 0 360 270" preserveAspectRatio="none" aria-hidden="true"><path d="M48 224 C78 180 134 191 171 145 S240 116 290 48" fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" strokeDasharray="1 13"/><circle cx="48" cy="224" r="8" fill="var(--surface)" stroke="var(--text)" strokeWidth="3"/><circle cx="290" cy="48" r="18" fill="var(--lime)"/><circle cx="290" cy="48" r="5" fill="var(--ink)"/></svg>
-              </div>
-              <div className="arid-walk-card">
-                <small>Walking preview to</small>
-                <h2>{selectedPlace.name}</h2>
-                <p>Walking time, distance, and turn-by-turn steps will appear when verified campus paths are available.</p>
-                <div className="arid-walk-actions"><button type="button" className="arid-walk-secondary" onClick={() => { setActiveTab('map'); setSheetMode('details'); }}>Place details</button><button type="button" className="arid-walk-primary" onClick={() => { setSelectedPlace(null); handleTabChange('map'); }}>End preview</button></div>
-              </div>
-            </div>
+            <article className="arid-direction-card">
+              <span className="arid-direction-card__icon"><Icon name="navigation" size={22}/></span>
+              <div className="arid-direction-card__copy"><small>Selected destination</small><strong>{selectedPlace.name}</strong><p>Walking routes are being prepared from verified campus paths.</p></div>
+              <button type="button" className="arid-direction-card__action" onClick={() => { setActiveTab('map'); setSheetMode('details'); }} aria-label={`View ${selectedPlace.name} details`}><Icon name="chevron-right" size={19}/></button>
+            </article>
           ) : (
-            <>
-              <div className="arid-sheet-header"><div><h2>Directions</h2><p>Plan a walk around campus</p></div><IconButton icon="close" label="Close directions" onClick={() => handleTabChange('map')} /></div>
-              <div className="arid-empty-state"><Icon name="navigation" size={28} /><strong>Choose a destination</strong><span>Search for a place first. Walking routes will be added after verified paths are collected.</span><button className="arid-text-action" type="button" onClick={() => openSearch()}>Find a place</button></div>
-            </>
+            <div className="arid-direction-empty">
+              <span className="arid-direction-empty__icon"><Icon name="route" size={26}/></span>
+              <div><strong>Where would you like to go?</strong><p>Select a verified campus place to prepare a route. Turn-by-turn directions will be added after campus paths are mapped.</p></div>
+              <button type="button" className="arid-direction-find" onClick={() => openSearch()}>Choose destination <Icon name="arrow-right" size={17}/></button>
+            </div>
           )}
+          <p className="arid-direction-footnote">Route planning is not live navigation yet. Always follow campus signs and accessible paths.</p>
         </BottomSheet>
       );
     }
 
     return (
-      <BottomSheet className={`arid-sheet--expanded arid-sheet--tab${moreSection === 'settings' || moreSection === 'feedback' ? ' arid-sheet--settings' : ''}`} expanded onDrag={(direction) => { if (direction === 'down') handleTabChange('map'); }} onHandleClick={() => handleTabChange('map')} label="Close more panel">
+      <BottomSheet className={`arid-sheet--expanded arid-sheet--tab${['settings', 'feedback', 'my-submissions', 'about', 'suggest-place'].includes(moreSection) ? ' arid-sheet--settings' : ''}`} expanded onDrag={(direction) => { if (direction === 'down') handleTabChange('map'); }} onHandleClick={() => handleTabChange('map')} label="Close more panel">
         {moreSection === 'suggest-place' ? (
-          <div className="arid-settings-content arid-feedback-mobile-content"><PlaceSuggestionPanel theme={resolvedTheme} selectedPoint={suggestionPoint} onChoosePin={startPinPlacement} onBack={() => setMoreSection('menu')} onSubmissionsUpdated={handleMemberSubmissions} checkSession={memberAccessReturn}/></div>
+          <div className="arid-settings-content arid-feedback-mobile-content"><PlaceSuggestionPanel theme={resolvedTheme} selectedPoint={suggestionPoint} onChoosePin={startPinPlacement} onBack={() => setMoreSection('menu')} onSubmissionsUpdated={handleMemberSubmissions} checkSession={Boolean(member)} onSignIn={() => onSignIn?.(true)} /></div>
+        ) : moreSection === 'my-submissions' ? (
+          <div className="arid-settings-content arid-feedback-mobile-content"><PlaceSuggestionPanel theme={resolvedTheme} selectedPoint={null} onChoosePin={startPinPlacement} onBack={() => setMoreSection('settings')} onSubmissionsUpdated={handleMemberSubmissions} checkSession={Boolean(member)} onSignIn={() => onSignIn?.(false)} showSubmissionForm={false} /></div>
         ) : moreSection === 'feedback' ? (
           <div className="arid-settings-content arid-feedback-mobile-content">
             <PublicSubmissionPanel theme={resolvedTheme} onBack={() => setMoreSection('menu')} onSuggestPlace={() => { setMoreSection('suggest-place'); setActiveTab('more'); setSheetMode('tab'); setSheetExpanded(true); }} />
           </div>
+        ) : moreSection === 'about' ? (
+          <div className="arid-settings-content arid-about-content"><div className="arid-sheet-header"><div><h2>About ARID</h2><p>Endayesus Campus Guide</p></div><IconButton icon="close" label="Close about ARID" onClick={() => setMoreSection('menu')} /></div><div className="arid-about-card"><span className="arid-about-mark">ARID</span><h3>Find your way around campus.</h3><p>ARID helps students, staff and visitors discover buildings, offices, facilities and services across Mekelle University's Endayesus Campus.</p><small>Campus information is reviewed before it appears on the public map.</small></div></div>
         ) : moreSection === 'settings' ? (
           <>
             <div className="arid-sheet-header">
@@ -576,6 +629,7 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
               <IconButton icon="close" label="Close settings" onClick={() => handleTabChange('map')} />
             </div>
             <div className="arid-settings-content">
+              {renderAccountSetting()}
               <section className="arid-appearance-setting" aria-labelledby="appearance-title">
                 <div className="arid-appearance-setting__heading">
                   <span className="arid-settings-icon"><Icon name="monitor" size={20} /></span>
@@ -608,10 +662,11 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
           <>
             <div className="arid-sheet-header"><div><h2>More</h2><p>ARID campus guide</p></div><IconButton icon="close" label="Close more panel" onClick={() => handleTabChange('map')} /></div>
             <div className="arid-settings-list">
-              <button type="button" onClick={() => setMoreSection('settings')}><Icon name="settings" /><span><strong>Settings</strong><small>Theme and app preferences</small></span><Icon name="chevron-right" /></button>
-              <button type="button"><Icon name="info" /><span><strong>About ARID</strong><small>About this campus guide</small></span><Icon name="chevron-right" /></button>
-              <button type="button" onClick={() => setMoreSection('feedback')}><Icon name="help" /><span><strong>Help & feedback</strong><small>Suggest a correction or report a problem</small></span><Icon name="chevron-right" /></button>
-              <button type="button" onClick={() => { setSuggestionPoint(null); setMoreSection('suggest-place'); }}><Icon name="pin" /><span><strong>Suggest a place</strong><small>Add a campus pin, details and photos for review</small></span><Icon name="chevron-right" /></button>
+              <button type="button" onClick={() => setMoreSection('settings')}><Icon name="settings" /><span><strong>Settings</strong><small>Account and app preferences</small></span><Icon name="chevron-right" /></button>
+              {member && <button type="button" onClick={() => setMoreSection('my-submissions')}><Icon name="clipboard-list" /><span><strong>My submissions</strong><small>Track places you have suggested</small></span><Icon name="chevron-right" /></button>}
+              <button type="button" onClick={() => setMoreSection('about')}><Icon name="info" /><span><strong>About ARID</strong><small>About this campus guide</small></span><Icon name="chevron-right" /></button>
+              <button type="button" onClick={() => setMoreSection('feedback')}><Icon name="help" /><span><strong>Help & feedback</strong><small>Get help or report an information issue</small></span><Icon name="chevron-right" /></button>
+              <button type="button" onClick={() => { setSuggestionPoint(null); setMoreSection('suggest-place'); }}><Icon name="pin" /><span><strong>Suggest a place</strong><small>Propose a campus location for review</small></span><Icon name="chevron-right" /></button>
             </div>
           </>
         )}
@@ -652,12 +707,16 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
     }
 
     if (activeTab === 'directions') {
-      return <div className="arid-desktop-section"><div className="arid-desktop-section-heading"><h2>Directions</h2><p>Plan a walk around campus</p></div><div className="arid-empty-state"><Icon name="navigation" size={30}/><strong>Choose a destination</strong><span>Walking routes will be added after verified campus paths are collected.</span><button className="arid-text-action" type="button" onClick={() => openSearch()}>Find a place</button></div></div>;
+      return <div className="arid-desktop-section"><div className="arid-desktop-section-heading"><h2>Directions</h2><p>Choose a campus destination</p></div>{selectedPlace ? <article className="arid-direction-card"><span className="arid-direction-card__icon"><Icon name="navigation" size={22}/></span><div className="arid-direction-card__copy"><small>Selected destination</small><strong>{selectedPlace.name}</strong><p>Walking routes are being prepared from verified campus paths.</p></div><button type="button" className="arid-direction-card__action" onClick={() => { setActiveTab('map'); setSheetMode('details'); }} aria-label={`View ${selectedPlace.name} details`}><Icon name="chevron-right" size={19}/></button></article> : <div className="arid-direction-empty"><span className="arid-direction-empty__icon"><Icon name="route" size={26}/></span><div><strong>Where would you like to go?</strong><p>Select a verified campus place to prepare a route. Turn-by-turn directions will be added after campus paths are mapped.</p></div><button type="button" className="arid-direction-find" onClick={() => openSearch()}>Choose destination <Icon name="arrow-right" size={17}/></button></div>}<p className="arid-direction-footnote">Route planning is not live navigation yet.</p></div>;
     }
 
     if (activeTab === 'more') {
       return moreSection === 'suggest-place' ? (
-        <div className="arid-desktop-section arid-desktop-section--feedback"><PlaceSuggestionPanel theme={resolvedTheme} selectedPoint={suggestionPoint} onChoosePin={startPinPlacement} onBack={() => handleTabChange('map')} onSubmissionsUpdated={handleMemberSubmissions} checkSession={memberAccessReturn}/></div>
+        <div className="arid-desktop-section arid-desktop-section--feedback"><PlaceSuggestionPanel theme={resolvedTheme} selectedPoint={suggestionPoint} onChoosePin={startPinPlacement} onBack={() => handleTabChange('map')} onSubmissionsUpdated={handleMemberSubmissions} checkSession={Boolean(member)} onSignIn={() => onSignIn?.(true)}/></div>
+      ) : moreSection === 'my-submissions' ? (
+        <div className="arid-desktop-section arid-desktop-section--feedback"><PlaceSuggestionPanel theme={resolvedTheme} selectedPoint={null} onChoosePin={startPinPlacement} onBack={() => setMoreSection('settings')} onSubmissionsUpdated={handleMemberSubmissions} checkSession={Boolean(member)} onSignIn={() => onSignIn?.(false)} showSubmissionForm={false}/></div>
+      ) : moreSection === 'about' ? (
+        <div className="arid-desktop-section arid-desktop-section--settings"><div className="arid-desktop-section-heading"><button type="button" className="arid-back-link" onClick={() => setMoreSection('menu')}><Icon name="chevron-left" size={19}/> Back to More</button><h2>About ARID</h2><p>Endayesus Campus Guide</p></div><div className="arid-about-card"><span className="arid-about-mark">ARID</span><h3>Find your way around campus.</h3><p>ARID helps students, staff and visitors discover buildings, offices, facilities and services across Mekelle University's Endayesus Campus.</p><small>Campus information is reviewed before it appears on the public map.</small></div></div>
       ) : moreSection === 'feedback' ? (
         <div className="arid-desktop-section arid-desktop-section--feedback">
           <PublicSubmissionPanel compact theme={resolvedTheme} onBack={() => setMoreSection('menu')} onSuggestPlace={() => { setMoreSection('suggest-place'); setActiveTab('more'); setSheetMode('tab'); setSheetExpanded(true); }} />
@@ -665,11 +724,12 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
       ) : moreSection === 'settings' ? (
         <div className="arid-desktop-section arid-desktop-section--settings">
           <div className="arid-desktop-section-heading"><button type="button" className="arid-back-link" onClick={() => setMoreSection('menu')}><Icon name="chevron-left" size={19}/> Back to More</button><h2>Settings</h2><p>Personalize your ARID experience</p></div>
+          {renderAccountSetting()}
           <section className="arid-appearance-setting"><div className="arid-appearance-setting__heading"><span className="arid-settings-icon"><Icon name="monitor" size={21}/></span><span><strong>Appearance</strong><small>Choose how ARID looks</small></span></div><div className="arid-theme-options" role="group" aria-label="Color theme">{([{ value: 'light', label: 'Light', icon: 'sun' }, { value: 'dark', label: 'Dark', icon: 'moon' }, { value: 'system', label: 'System', icon: 'monitor' }] as const).map((option) => <button key={option.value} type="button" className={themePreference === option.value ? 'is-selected' : ''} aria-pressed={themePreference === option.value} onClick={() => setThemePreference(option.value)}><Icon name={option.icon} size={22}/><span>{option.label}</span>{themePreference === option.value && <Icon name="check" size={17}/>}</button>)}</div><p className="arid-setting-note">System follows your device appearance. Your choice is saved on this device.</p></section>
           <section className="arid-appearance-setting"><div className="arid-appearance-setting__heading"><span className="arid-settings-icon"><Icon name="palette" size={21}/></span><span><strong>ARID color identity</strong><small>Lime + Ink Black + Pale Sage</small></span></div><div className="arid-brand-swatches"><span/><span/><span/></div></section>
         </div>
       ) : (
-        <div className="arid-desktop-section"><div className="arid-desktop-section-heading"><h2>More</h2><p>ARID campus guide</p></div><div className="arid-settings-list"><button type="button" onClick={() => setMoreSection('settings')}><Icon name="settings"/><span><strong>Settings</strong><small>Theme and app preferences</small></span><Icon name="chevron-right"/></button><button type="button"><Icon name="info"/><span><strong>About ARID</strong><small>About this campus guide</small></span><Icon name="chevron-right"/></button><button type="button" onClick={() => setMoreSection('feedback')}><Icon name="help"/><span><strong>Help & feedback</strong><small>Suggest a correction or report a problem</small></span><Icon name="chevron-right"/></button><button type="button" onClick={() => { setSuggestionPoint(null); setMoreSection('suggest-place'); }}><Icon name="pin"/><span><strong>Suggest a place</strong><small>Add a map pin, details and photos for review</small></span><Icon name="chevron-right"/></button></div></div>
+        <div className="arid-desktop-section"><div className="arid-desktop-section-heading"><h2>More</h2><p>ARID campus guide</p></div><div className="arid-settings-list"><button type="button" onClick={() => setMoreSection('settings')}><Icon name="settings"/><span><strong>Settings</strong><small>Account and app preferences</small></span><Icon name="chevron-right"/></button>{member && <button type="button" onClick={() => setMoreSection('my-submissions')}><Icon name="clipboard-list"/><span><strong>My submissions</strong><small>Track places you have suggested</small></span><Icon name="chevron-right"/></button>}<button type="button" onClick={() => setMoreSection('about')}><Icon name="info"/><span><strong>About ARID</strong><small>About this campus guide</small></span><Icon name="chevron-right"/></button><button type="button" onClick={() => setMoreSection('feedback')}><Icon name="help"/><span><strong>Help & feedback</strong><small>Get help or report an information issue</small></span><Icon name="chevron-right"/></button><button type="button" onClick={() => { setSuggestionPoint(null); setMoreSection('suggest-place'); }}><Icon name="pin"/><span><strong>Suggest a place</strong><small>Propose a campus location for review</small></span><Icon name="chevron-right"/></button></div></div>
       );
     }
 
@@ -719,7 +779,7 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
     <aside className={`arid-desktop-sidebar${desktopSidebarOpen ? '' : ' is-collapsed'}`} aria-label="Campus navigation" aria-hidden={!desktopSidebarOpen}>
       <div className="arid-desktop-sidebar__inner">
         <div className="arid-desktop-brand-row">
-          <div className="arid-brand arid-brand--desktop" onClick={handleHiddenAdminTap}><span className="arid-brand__mark"><Icon name="pin" size={32}/></span><span className="arid-brand__text"><strong>ARID</strong><small>Endayesus Campus</small></span></div>
+          {renderHeaderBrand('desktop')}
         </div>
         <SearchBar value={query} onChange={setQuery} onFocus={() => { setActiveTab('map'); setSheetMode('search'); }} placeholder="Search buildings, offices..." />
         {renderCategoryFilters()}
@@ -740,7 +800,7 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
           style={{ position: 'absolute', inset: 0 }}
           showControls={false}
           onActionsReady={setMapActions}
-          placePins={mapPlacePins}
+          placePins={showPublicPlacePins ? mapPlacePins : []}
           privatePlacePins={memberSubmissions.filter((item) => !item.published && item.latitude !== null && item.longitude !== null).map((item) => ({ id: item.id, name: item.placeName || 'My proposal', latitude: item.latitude as number, longitude: item.longitude as number }))}
           draftPin={suggestionPoint}
           mapClickEnabled={pinPlacementActive}
@@ -751,14 +811,14 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
         <button type="button" className="arid-desktop-sidebar-toggle" onClick={() => setDesktopSidebarOpen((open) => !open)} aria-label={desktopSidebarOpen ? 'Hide navigation sidebar' : 'Show navigation sidebar'} aria-expanded={desktopSidebarOpen}>
           <Icon name={desktopSidebarOpen ? 'chevron-left' : 'chevron-right'} size={20}/>
         </button>
-        <MapControls actions={mapActions} />
+        <MapControls actions={mapActions} showPlacePins={showPublicPlacePins} onTogglePlacePins={() => setShowPublicPlacePins((visible) => !visible)} />
         {pinPlacementActive && <div className="arid-pin-placement-banner"><Icon name="map-pin" size={18}/><span>Tap the campus map to place your suggested pin.</span><button type="button" onClick={cancelPinPlacement}>Cancel</button></div>}
       </section>
 
       {sheetMode === 'explore' && (
         <header className={`arid-top-ui arid-top-ui--${resolvedTheme} arid-mobile-home-header`}>
           <div className="arid-mobile-home-header__top">
-            <button type="button" className="arid-campus-pill" onClick={handleHiddenAdminTap} aria-label="Endayesus Campus"><Icon name="pin" size={18} /><span>Endayesus Campus</span></button>
+            {renderHeaderBrand('mobile')}
             <button
               type="button"
               className="arid-theme-toggle"
@@ -766,7 +826,6 @@ export function MapHomeScreen({ className = '' }: MapHomeScreenProps) {
               onClick={() => setThemePreference(resolvedTheme === 'light' ? 'dark' : 'light')}
             ><Icon name={resolvedTheme === 'light' ? 'sun' : 'moon'} size={21} /></button>
           </div>
-          <h1>Where to,<br />today?</h1>
           <SearchBar value="" onChange={() => undefined} onFocus={() => openSearch()} readOnly placeholder="Search buildings, offices" />
         </header>
       )}
