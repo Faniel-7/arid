@@ -1,60 +1,66 @@
 import React, { useEffect, useRef, useState } from 'react';
+import introVideoUrl from './assets/arid-mobile-intro.webm';
 import './AuthIntro.css';
 
 export interface AuthIntroProps {
   onComplete: () => void;
 }
 
-/** A short ARID-branded logo reveal shown once per tab session before sign-in. */
+/** Plays the approved 15-second ARID intro on phones only. Desktop skips it. */
 export default function AuthIntro({ onComplete }: AuthIntroProps) {
   const [leaving, setLeaving] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
   const completed = useRef(false);
-  const timers = useRef<number[]>([]);
+  const fallbackTimer = useRef<number | null>(null);
+  const exitTimer = useRef<number | null>(null);
 
   const finish = () => {
     if (completed.current) return;
     completed.current = true;
+    if (fallbackTimer.current !== null) window.clearTimeout(fallbackTimer.current);
     setLeaving(true);
-    timers.current.push(window.setTimeout(onComplete, 420));
+    exitTimer.current = window.setTimeout(onComplete, 260);
   };
 
   useEffect(() => {
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-    timers.current.push(window.setTimeout(finish, reduced ? 900 : 3260));
-    return () => timers.current.forEach((timer) => window.clearTimeout(timer));
+    const phone = window.matchMedia('(max-width: 860px)').matches;
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    if (!phone || reducedMotion) {
+      finish();
+      return;
+    }
+
+    // Muted + playsInline enables inline autoplay on mobile browsers. A fallback
+    // timer prevents a blocked media decode from trapping visitors on the intro.
+    fallbackTimer.current = window.setTimeout(finish, 16_000);
+    const video = videoRef.current;
+    if (video) {
+      video.currentTime = 0;
+      void video.play().catch(() => {
+        // Keep the skip control available; fallback advances after the video duration.
+      });
+    }
+
+    return () => {
+      if (fallbackTimer.current !== null) window.clearTimeout(fallbackTimer.current);
+      if (exitTimer.current !== null) window.clearTimeout(exitTimer.current);
+    };
   }, []);
 
   return (
-    <main className={`arid-intro ${leaving ? 'is-leaving' : ''}`} aria-label="ARID introduction">
-      <div className="arid-intro-glow" aria-hidden="true" />
+    <main className={`arid-intro arid-intro--video${leaving ? ' is-leaving' : ''}`} aria-label="ARID introduction">
+      <video
+        ref={videoRef}
+        className="arid-intro-video"
+        src={introVideoUrl}
+        autoPlay
+        muted
+        playsInline
+        preload="auto"
+        aria-label="ARID Campus Guide introduction"
+        onEnded={finish}
+      />
       <button className="arid-intro-skip" type="button" onClick={finish}>Skip intro</button>
-
-      <section className="arid-intro-center" aria-label="ARID Endayesus Campus Guide">
-        <svg className="arid-intro-route" viewBox="0 0 340 150" role="presentation" aria-hidden="true">
-          <path className="arid-intro-route-track" d="M18 117 C62 117 67 51 116 51 S178 118 224 79 S274 31 314 33" />
-          <circle className="arid-intro-route-origin" cx="18" cy="117" r="5" />
-          <g transform="translate(314 33)">
-            <g className="arid-intro-destination">
-              <path d="M0 -22 C-12 -22 -20 -13 -20 -2 C-20 13 0 31 0 31 S20 13 20 -2 C20 -13 12 -22 0 -22Z" />
-              <circle cx="0" cy="-2" r="6" />
-            </g>
-          </g>
-        </svg>
-
-        <div className="arid-intro-wordmark" aria-label="ARID">
-          <span>A</span><span>R</span><span>I</span><span>D</span>
-        </div>
-        <p className="arid-intro-subtitle">ENDAYESUS CAMPUS GUIDE</p>
-      </section>
-
-      <aside className="arid-intro-dora" role="status" aria-live="polite">
-        <span className="arid-intro-dora-pin" aria-hidden="true">⌖</span>
-        <span>Wanna go somewhere? You should've seen Dora — you wouldn't be lost.</span>
-      </aside>
-
-      <div className="arid-intro-bottom" aria-hidden="true">
-        <span />
-      </div>
     </main>
   );
 }
