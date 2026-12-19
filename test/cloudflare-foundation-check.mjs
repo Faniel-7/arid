@@ -21,16 +21,29 @@ const migration6 = read('migrations/0006_announcement_targeting.sql');
 const migration7 = read('migrations/0007_admin_identity_and_management.sql');
 const worker = read('worker/index.ts');
 const config = read('wrangler.jsonc');
+const cloudflareConfig = JSON.parse(config);
 const buildScript = read('tools/build-cloudflare.mjs');
 const apiClient = read('src/lib/arid-api.ts');
 const adminApp = read('src/admin/AdminApp.tsx');
 const adminCss = read('src/admin/admin.css');
 const docs = read('docs/cloudflare/ARCHITECTURE.md') + read('docs/cloudflare/SETUP.md') + read('docs/cloudflare/SECURITY.md') + read('docs/cloudflare/API.md') + read('docs/cloudflare/PHOTO_MANAGEMENT.md') + read('docs/cloudflare/ANNOUNCEMENTS.md') + read('docs/cloudflare/ADMIN_ACCOUNTS.md');
+const mapStyle = read('src/campusMapConfig.ts');
+const mapRenderer = read('src/CampusSatelliteMap.web.tsx');
 
 check('Cloudflare Workers Static Assets is the configured host', config.includes('"main": "worker/index.ts"') && config.includes('"directory": "./dist"'));
 check('Clean /admin and /demo URLs resolve to their matching HTML entry files', config.includes('\"html_handling\": \"auto-trailing-slash\"') && buildScript.includes("'demo.html'") && buildScript.includes("'admin.html'"));
-check('Only /api requests run through the Worker before assets', config.includes('"run_worker_first": ["/api/*"]'));
-check('D1 and R2 bindings are declared without real credentials', config.includes('"binding": "DB"') && config.includes('"binding": "CAMPUS_MEDIA"') && config.includes('00000000-0000-0000-0000-000000000000'));
+check('Only /api requests run through the Worker before assets', Array.isArray(cloudflareConfig.assets?.run_worker_first) && cloudflareConfig.assets.run_worker_first.length === 1 && cloudflareConfig.assets.run_worker_first[0] === '/api/*');
+check('D1 and R2 bindings point to configured resources',
+  cloudflareConfig.d1_databases?.some((binding) =>
+    binding.binding === 'DB' &&
+    binding.database_name === 'arid-campus' &&
+    /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(binding.database_id) &&
+    binding.database_id !== '00000000-0000-0000-0000-000000000000'
+  ) &&
+  cloudflareConfig.r2_buckets?.some((binding) =>
+    binding.binding === 'CAMPUS_MEDIA' &&
+    binding.bucket_name === 'arid-campus-media'
+  ));
 check('Cloudflare build preserves the existing public and admin HTML pages', buildScript.includes("'demo.html'") && buildScript.includes("'admin.html'") && buildScript.includes("'index.html'"));
 const stagedDemoPath = path.join(root, 'dist', 'demo.html');
 const stagedAdminPath = path.join(root, 'dist', 'admin.html');
@@ -50,6 +63,12 @@ check('Public directory and photo cache windows are short and documented', worke
 check('Schema includes accounts, moderation, announcements, audit and rate-limit tables', ['user_profiles', 'saved_places', 'admin_members', 'admin_invitations', 'place_suggestions', 'place_reports', 'campus_announcements', 'audit_logs', 'submission_rate_limits'].every((name) => migration1.includes(`CREATE TABLE IF NOT EXISTS ${name}`)));
 check('Initial seed contains five categories and no fake place coordinates', ['building', 'office', 'facility', 'department', 'service'].every((key) => migration2.includes(`'${key}'`)) && !migration2.includes('INSERT INTO places'));
 check('D1 protects publication of unverified or unmapped places', migration1.includes('places_publish_guard_insert') && migration1.includes('places_publish_guard_update') && migration1.includes('NEW.verification_status <> \'verified\''));
+check('D1 publication states support published pins being switched off without deleting the place', migration1.includes("publication_status IN ('draft', 'published', 'hidden')"));
+check('Per-place map visibility is protected, role-gated, audited and uses the existing publication verification guard', worker.includes('async function setAdminPlaceMapVisibility') && worker.includes("if (!canPublish(admin)) fail(403, 'permission_denied', 'Your administrator role cannot change public map visibility.')") && worker.includes("'hide_from_public_map', 'place'") && worker.includes('return publishAdminPlace(env, admin, placeId)') && worker.includes("segments[5] === 'visibility' && segments.length === 6 && method === 'PATCH'"));
+check('Published directory and place detail responses are not edge/browser cached after visibility changes', worker.includes("segments[4] === 'places' && segments.length === 5) return publicPlaces(request, env, segments[3])") && worker.includes("'Cache-Control': 'no-store'") && !worker.includes("segments[4] === 'places' && segments.length === 5) return edgeCached"));
+check('Admin exposes a real D1-backed per-place Show pin on public map toggle', adminApp.includes('setAdminPlaceMapVisibility(activePlace.id, visible)') && adminApp.includes('Show pin on public map') && adminApp.includes('savingMapVisibility'));
+check('Admin preview warns persistently that browser-local changes are not saved to D1', adminApp.includes('LOCAL PREVIEW ONLY.</strong> Saves, pins, categories and publishing stay in this browser.') && adminApp.includes('Nothing here is written to D1'));
+check('MapLibre name labels have a configured glyph endpoint and matching served font stack', mapStyle.includes("glyphs: 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf'") && mapRenderer.includes("'text-font': ['Noto Sans Bold']") && mapRenderer.includes("'text-field': ['get', 'name']"));
 check('Public API filters to verified, published places', worker.includes("p.publication_status = 'published'") && worker.includes("p.verification_status = 'verified'") && worker.includes('c.is_public = 1'));
 check('Admin category list returns D1 place counts and both active/public states', worker.includes('const ADMIN_CATEGORY_SELECT =') && worker.includes('AS place_count') && worker.includes('mapAdminCategory') && worker.includes('isActive: Boolean(row.is_active), isPublic: Boolean(row.is_public)'));
 check('Admin category create, update and reorder endpoints are protected and routed', worker.includes('createAdminCategory(request, env, admin)') && worker.includes('updateAdminCategory(request, env, admin, segments[4])') && worker.includes('reorderAdminCategories(request, env, admin)') && worker.includes("segments[3] === 'categories' && segments.length === 4 && method === 'POST'") && worker.includes("segments[4] === 'order' && segments.length === 5 && method === 'PUT'") && worker.includes("segments.length === 5 && method === 'PATCH'"));
@@ -77,7 +96,7 @@ check('Announcement dashboard includes filters, status list, refresh, pagination
 check('Announcement previews remain browser-local and do not claim to save preview records to D1', adminApp.includes('preview-only') && adminApp.includes('saved in this browser preview') && adminApp.includes('if (previewMode)') && adminApp.includes('Announcement published in this browser preview.'));
 check('Announcement editor uses the Endayesus campus timezone for local scheduling controls', adminApp.includes('Africa/Addis_Ababa') && adminApp.includes('UTC+03:00') && adminApp.includes('toAnnouncementApiDate') && adminApp.includes('fromAnnouncementApiDate'));
 check('Announcement UI styling covers desktop and responsive mobile layouts', adminCss.includes('.announcement-stat-grid') && adminCss.includes('.announcement-record') && adminCss.includes('.announcement-filter-row') && adminCss.includes('@media (max-width:760px)'));
-check('Administrator identities bind Cloudflare Access subject to campus-scoped D1 membership', migration7.includes('auth_subject TEXT') && migration7.includes('idx_admin_members_campus_auth_subject') && worker.includes('identity.subject') && worker.includes('admin_identity_mismatch') && worker.includes('SET last_seen_at = CURRENT_TIMESTAMP'));
+check('Administrator identities bind Firebase UID to campus-scoped D1 membership', migration7.includes('auth_subject TEXT') && migration7.includes('idx_admin_members_campus_auth_subject') && worker.includes('getFirebaseIdentity(request, env)') && worker.includes('auth_subject = ?') && worker.includes('identity.uid') && worker.includes('SET last_seen_at = CURRENT_TIMESTAMP'));
 check('Administrator directory and activity history are owner-only and campus-scoped', worker.includes('async function adminAdministrators') && worker.includes('requireOwner(admin)') && worker.includes('FROM admin_members m') && worker.includes('WHERE m.campus_id = ?') && worker.includes("entity_type IN ('admin_member', 'admin_invitation')"));
 check('Invitations grant only Editor or Reviewer and expire after seven days', worker.includes("body.role !== 'editor' && body.role !== 'reviewer'") && worker.includes('7 * 24 * 60 * 60 * 1000') && worker.includes('Owner access cannot be granted by invitation'));
 check('Invitation tokens are cryptographically random and only SHA-256 hashes are stored', worker.includes('crypto.getRandomValues(new Uint8Array(32))') && worker.includes('const tokenHash = await sha256Hex(token)') && worker.includes('token_hash') && worker.includes("inviteUrl.searchParams.set('invite', token)"));
@@ -87,7 +106,7 @@ check('Membership changes prevent self-editing, owner-role changes and unbound a
 check('Pending invitation can be revoked or safely reissued and successful actions are audited', worker.includes('revokeAdminInvitation') && worker.includes('UPDATE admin_invitations SET revoked_at') && worker.includes("'revoke_invitation'") && worker.includes("'role_change'"));
 check('Database prevents duplicate Access subjects and removal of the final active owner', migration7.includes('UNIQUE INDEX IF NOT EXISTS idx_admin_members_campus_auth_subject') && migration7.includes('admin_members_prevent_last_owner_update'));
 check('Owner account listing exposes only a boolean identity-bound state, never the raw Access subject', worker.includes('identityBound: Boolean(row.auth_subject)') && worker.includes('m.auth_subject') && !worker.slice(worker.indexOf('function mapAdminMember'), worker.indexOf('async function adminAdministrators')).includes('authSubject: row.auth_subject') && apiClient.includes('identityBound: boolean'));
-check('Account UI uses fixed roles and does not claim ARID controls MFA or identity passwords', adminApp.includes('Roles define fixed permissions') && adminApp.includes('Cloudflare Access policy') && adminApp.includes('Password changes, multi-factor authentication') && !adminApp.includes('Two-step verification On'));
+check('Account UI uses fixed roles and accurately describes Firebase-managed sign-in', adminApp.includes('Roles define fixed permissions') && adminApp.includes('Firebase Authentication manages administrator sign-in and password recovery') && adminApp.includes('ARID does not store administrator passwords') && !adminApp.includes('Two-step verification On'));
 check('Invitation acceptance endpoint is documented as an Access-protected route', docs.includes('/api/v1/admin-invitations/accept') && docs.includes('invited email') && docs.includes('Access allow policy'));
 
 check('New-place draft creation is idempotently linked to one same-campus place and remains unpublished', migration5.includes('idx_places_one_draft_per_suggestion') && migration5.includes('places_suggestion_tenant_guard_insert') && migration5.includes('places_suggestion_tenant_guard_update') && worker.includes("'draft', 'needs_review'"));
@@ -101,7 +120,7 @@ check('Categories UI loads database counts and supports create/edit/visibility/r
 check('Categories UI keeps category keys stable and explains hide behavior without deleting places', adminApp.includes('Permanent category key') && adminApp.includes('Hiding this category also hides its places') && adminApp.includes('Existing place records are retained'));
 check('Categories UI provides responsive order controls and permission-aware editing', adminApp.includes('category-order-actions') && adminApp.includes('canManage={canManageCategories}') && adminApp.includes('disabled={!canManage || saving'));
 check('Categories, Announcements and Administrators are removed from the global preview-only notice when connected to D1', adminApp.includes("!['places', 'map', 'categories', 'suggestions', 'feedback', 'announcements', 'administrators'].includes(page)"));
-check('Admin API validates Cloudflare Access JWT signature, issuer, audience and expiry', worker.includes('Cf-Access-Jwt-Assertion') && worker.includes("RSASSA-PKCS1-v1_5") && worker.includes('claims.iss !== teamDomain') && worker.includes('aud.includes(audience)') && worker.includes('claims.exp <= now'));
+check('Admin API verifies Firebase ID tokens with trusted project, issuer and audience', worker.includes('jwtVerify(match[1], firebaseJwks') && worker.includes('https://securetoken.google.com/') && worker.includes('audience: projectId') && worker.includes("algorithms: ['RS256']") && worker.includes('claims.email_verified !== true'));
 check('Admin API also checks active D1 membership and role', worker.includes("status = 'active'") && worker.includes('canEdit(admin)') && worker.includes('canReview(admin)') && worker.includes('canPublish(admin)'));
 check('Public submissions require server-side Turnstile verification', worker.includes('challenges.cloudflare.com/turnstile/v0/siteverify') && worker.includes('submission_protection_not_configured'));
 check('Public submission configuration returns only a site key and enabled state without exposing secrets', worker.includes("segments[2] === 'public' && segments[3] === 'submission-config'") && worker.includes('turnstileSiteKey: enabled ? siteKey : null') && worker.includes("'Cache-Control': 'no-store'") && worker.includes('env.TURNSTILE_SECRET?.trim()') && worker.includes('(env.RATE_LIMIT_HMAC_SECRET?.trim().length ?? 0) >= 32'));
