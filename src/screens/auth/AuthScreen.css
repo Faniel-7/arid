@@ -504,3 +504,13 @@
   .arid-auth-root *, .arid-auth-root *::before, .arid-auth-root *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
   .arid-auth-art-transition { animation-duration: .01ms !important; }
 }
+
+/* Email verification is a first-class account state, sharing the same auth surface. */
+.arid-auth-verification { width: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 14px; }
+.arid-auth-verification-icon { width: 54px; height: 54px; display: grid; place-items: center; border-radius: 18px; background: color-mix(in srgb, var(--auth-accent) 20%, transparent); color: var(--auth-accent); }
+.arid-auth-verification .arid-auth-heading p { max-width: 440px; margin: 10px 0 0; color: var(--auth-muted); font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.arid-auth-verification .arid-auth-heading p strong { color: var(--auth-text); }
+.arid-auth-verification-message { margin: 0; color: var(--auth-muted); font-size: 13px; line-height: 1.5; }
+.arid-auth-secondary { min-height: 48px; border: 1px solid var(--auth-border); border-radius: 14px; background: transparent; color: var(--auth-text); font: inherit; font-weight: 750; cursor: pointer; }
+.arid-auth-secondary:disabled, .arid-auth-verification .arid-auth-text-link:disabled { opacity: .55; cursor: progress; }
+.arid-auth-verification > .arid-auth-text-link { align-self: center; min-height: 36px; border: 0; background: transparent; color: var(--auth-text); font: inherit; font-size: 13px; font-weight: 750; cursor: pointer; }
