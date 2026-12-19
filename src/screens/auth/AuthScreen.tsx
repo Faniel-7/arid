@@ -27,7 +27,15 @@ export interface AuthScreenProps {
   onSignUp?: (input: SignUpInput) => void | Promise<void>;
   onGoogleSignIn?: () => void | Promise<void>;
   onForgotPassword?: (email: string) => void | Promise<void>;
+  onClearError?: () => void;
   onSkip?: () => void;
+  verificationPending?: boolean;
+  verificationEmail?: string;
+  verificationMessage?: string | null;
+  statusMessage?: string | null;
+  onResendVerification?: () => void | Promise<void>;
+  onContinueAfterVerification?: () => void | Promise<void>;
+  onUseDifferentAccount?: () => void | Promise<void>;
   /** Set while a parent authentication request is in progress. */
   busy?: boolean;
   /** Server-side authentication error supplied by the parent. */
@@ -100,7 +108,15 @@ export default function AuthScreen({
   onSignUp,
   onGoogleSignIn,
   onForgotPassword,
+  onClearError,
   onSkip,
+  verificationPending = false,
+  verificationEmail = '',
+  verificationMessage,
+  statusMessage,
+  onResendVerification,
+  onContinueAfterVerification,
+  onUseDifferentAccount,
   busy = false,
   error,
   termsUrl = '#terms',
@@ -215,6 +231,7 @@ export default function AuthScreen({
   };
 
   const switchMode = (next: AuthMode) => {
+    onClearError?.();
     setMode(next);
     setLocalError('');
     setPassword('');
@@ -395,6 +412,7 @@ export default function AuthScreen({
           <>Have an account? <button type="button" className="arid-auth-text-link" onClick={() => switchMode('login')}>Sign in</button></>
         )}
       </p>
+      {statusMessage && <p className="arid-auth-verification-message" role="status">{statusMessage}</p>}
       {visibleError && <p className="arid-auth-error" role="alert">{visibleError}</p>}
     </>
   );
@@ -425,9 +443,24 @@ export default function AuthScreen({
 
 
       <section className={`arid-auth-content arid-auth-content--${mode}`} aria-label="ARID account access">
-        <form onSubmit={handleSubmit} autoComplete={mode === 'signup' ? 'off' : 'on'} noValidate>
-          {standardFormContent}
-        </form>
+        {verificationPending ? (
+          <div className="arid-auth-verification" role="group" aria-labelledby="arid-auth-verification-title">
+            <span className="arid-auth-verification-icon"><Icon name="check" size={26}/></span>
+            <header className="arid-auth-heading">
+              <h1 id="arid-auth-verification-title">Verify your email</h1>
+              <p>We sent a verification link to <strong>{verificationEmail || 'your email address'}</strong>. Open that message, confirm your address, then return here.</p>
+            </header>
+            {verificationMessage && <p className="arid-auth-verification-message" role="status">{verificationMessage}</p>}
+            {visibleError && <p className="arid-auth-error" role="alert">{visibleError}</p>}
+            <button className="arid-auth-primary" type="button" disabled={isBusy} onClick={() => void runAction(onContinueAfterVerification, 'Email verification is not connected yet.')}>{isBusy ? 'Checking…' : "I've verified my email"}</button>
+            <button className="arid-auth-secondary" type="button" disabled={isBusy} onClick={() => void runAction(onResendVerification, 'Verification email is not connected yet.')}>Resend verification email</button>
+            <button className="arid-auth-text-link" type="button" disabled={isBusy} onClick={() => void runAction(onUseDifferentAccount, 'Account switching is not available right now.')}>Use a different account</button>
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit} autoComplete={mode === 'signup' ? 'off' : 'on'} noValidate>
+            {standardFormContent}
+          </form>
+        )}
         <nav className="arid-auth-design-picker" aria-label="Authentication design">
           {availableDesigns.map((item, index) => (
             <button
