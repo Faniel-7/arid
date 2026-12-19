@@ -15,7 +15,7 @@ async function buildApplication(entryPoint, outdir) {
     write: false,
     outdir,
     format: 'iife',
-    loader: { '.css': 'css', '.webp': 'file' },
+    loader: { '.css': 'css', '.webp': 'file', '.png': 'file', '.webm': 'file' },
     assetNames: 'dist-demo/auth-assets/[name]',
     define: { 'process.env.NODE_ENV': '"production"' },
     logLevel: 'error',
@@ -48,6 +48,17 @@ for (const asset of publicApp.assets) {
   const target = path.join('dist-demo', 'auth-assets', path.basename(asset.path));
   fs.mkdirSync(path.dirname(target), { recursive: true });
   fs.writeFileSync(target, asset.contents);
+}
+
+// Keep both prepared desktop campus-photo themes beside the app even when
+// a particular theme is selected through CSS and is not imported by esbuild.
+for (const filename of ['campus-auth-dark.webp', 'campus-auth-light.webp']) {
+  const source = path.join('src', 'screens', 'auth', 'assets', filename);
+  if (fs.existsSync(source)) {
+    const target = path.join('dist-demo', 'auth-assets', filename);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.copyFileSync(source, target);
+  }
 }
 
 const html = (title, background, app) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#00000E"><link rel="icon" href="data:,"><meta name="description" content="${title}"><title>${title}</title><style>html,body,#root{margin:0;min-height:100%;background:${background}}${app.css}</style></head><body><div id="root"></div><script>${app.js}</script></body></html>`;
